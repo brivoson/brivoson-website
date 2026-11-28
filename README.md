@@ -1,51 +1,36 @@
-# Brivoson - Business Website
+# Brivoson (`brivoson.com`)
 
-A professional, static business website showcasing company services, information, and contact details.
+Static website for **Brivoson** — AI Automation & Custom Web Systems for Dallas–Fort Worth (DFW) local businesses, founded by Phil Breedlove in Midlothian, TX.
 
-## Features
+Configured in `Projects/dashboard/config.js` as a pure static site (`static: true`), served directly by nginx from `/home/apps/brivoson-website` with zero build step or npm dependencies.
 
-- Responsive design
-- Modern, clean aesthetic
-- Multiple pages (Home, About, Services, Contact)
-- Contact form
-- Mobile-friendly navigation
+## Files
 
-## Pages
+- `index.html` — DFW value proposition, package preview, live production portfolio (`salasmobilemechanic.com`, Multi-Bot AI Hub, `unboundedtales.com`), 3-step process
+- `services.html` — Detailed fixed-price packages, optional care plan, target DFW industries, interactive FAQ accordion
+- `about.html` — Founder background (15+ years mission-critical engineering + commercial platforms) and engineering principles
+- `contact.html` — 15-minute AI Audit intake form, direct contact (`phil@brivoson.com`), evening/weekend DFW consultation details
+- `styles.css` — Precision-engineering theme and responsive layout
+- `script.js` — Mobile nav toggle, FAQ accordion, audit form validation + `mailto:`/clipboard fallback, and floating AI Assistant preview widget
 
-- **Home** (`index.html`) - Landing page with hero section and feature highlights
-- **About** (`about.html`) - Company information, mission, and values
-- **Services** (`services.html`) - Overview of business services
-- **Contact** (`contact.html`) - Contact information and message form
+## Quick Customization Checklist
 
-## Structure
+1. **Booking Calendar Link (`contact.html`):**
+   Search for `TODO` in `contact.html` and replace `href="#audit-form"` on the **Schedule 15-Min Consultation** button with your Cal.com or Calendly link (evening/Saturday slots).
+2. **Form Backend Endpoint (optional, `contact.html`):**
+   The `#audit-form` works immediately on static nginx via `mailto:phil@brivoson.com` + clipboard copy. To submit silently via `fetch()`, add `data-endpoint="https://your-api-or-formspree-url"` to `<form id="audit-form">`.
+3. **Live AI Chat Widget (`script.js` + `chat.brivoson.com`):**
+   `script.js` is wired to `https://chat.brivoson.com/api/public/brivoson/*` (and `http://127.0.0.1:3013` when previewed locally on `localhost` / `127.0.0.1`), with an automatic fallback to local demo replies if the bot isn't online yet. To activate the live LLM bot in `chat.brivoson.com`:
+   - Create a bot named **Brivoson** (slug `brivoson`) and assign a fast text model.
+   - In **Memory**, uncheck **Enable Mem0 long-term memory** (keeps public visitor sessions isolated) and keep **Time-aware** unchecked in **Identity**.
+   - In **Access → Public website widget**, add allowed origins:
+     ```
+     https://brivoson.com
+     https://www.brivoson.com
+     http://127.0.0.1:4173
+     ```
+   - Optional: enable the **Lead Webhook** skill under **Skills** if you want the bot to submit leads directly to a webhook.
 
-```
-.
-├── index.html       - Home page
-├── about.html       - About page
-├── services.html    - Services page
-├── contact.html     - Contact page
-├── styles.css       - Global styles
-└── README.md        - This file
-```
+## Deployment
 
-## Getting Started
-
-Simply open `index.html` in a web browser to view the site. No build process or dependencies required.
-
-## Customization
-
-- Edit the HTML files to change content and structure
-- Modify `styles.css` to customize colors, fonts, and layout
-- Update the contact information in `contact.html`
-
-## Color Scheme
-
-- Primary: #2563eb (Blue)
-- Secondary: #1e40af (Dark Blue)
-- Text: #1f2937 (Dark Gray)
-- Light Background: #f3f4f6 (Light Gray)
-
-## License
-
-© 2026 Brivoson. All rights reserved.
+Push changes to the `brivoson-website` repo and trigger a pull from the VPS Dashboard (`Projects/dashboard`), or pull directly into `/home/apps/brivoson-website`.

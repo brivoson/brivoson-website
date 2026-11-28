@@ -1,83 +1,206 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Contact Us - Brivoson</title>
-    <link rel="stylesheet" href="styles.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Contact &amp; Book Free Audit | Brivoson — DFW AI &amp; Web Systems</title>
+  <meta name="description" content="Book a free 15-minute AI and web automation audit for your Dallas–Fort Worth business. Evening and weekend consultations available." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-    <nav class="navbar">
-        <div class="container">
-            <div class="logo">Brivoson</div>
-            <ul class="nav-links">
-                <li><a href="index.html">Home</a></li>
-                <li><a href="about.html">About</a></li>
-                <li><a href="services.html">Services</a></li>
-                <li><a href="contact.html" class="active">Contact</a></li>
-            </ul>
-        </div>
-    </nav>
+  <header class="navbar">
+    <div class="container navbar__inner">
+      <a href="index.html" class="brand">
+        <span class="brand__mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L3 7v10l9 5 9-5V7l-9-5z" />
+            <path d="M12 22V12" />
+            <path d="M21 7l-9 5-9-5" />
+          </svg>
+        </span>
+        <span>Brivoson</span>
+      </a>
 
+      <nav aria-label="Primary navigation">
+        <ul class="nav-links">
+          <li><a href="index.html">Home</a></li>
+          <li><a href="services.html">Services</a></li>
+          <li><a href="about.html">About</a></li>
+          <li><a href="contact.html" class="active">Contact</a></li>
+        </ul>
+      </nav>
+
+      <div class="nav-actions">
+        <a href="contact.html#book" class="btn btn-primary btn-sm">Book Free Audit</a>
+        <button type="button" class="nav-toggle" aria-label="Toggle navigation menu" aria-expanded="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <line x1="3" y1="12" x2="21" y2="12" />
+            <line x1="3" y1="18" x2="21" y2="18" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
     <section class="page-header">
-        <div class="container">
-            <h1>Contact Us</h1>
-        </div>
+      <div class="container">
+        <span class="eyebrow eyebrow--dark">Get Started</span>
+        <h1>Book Your Free 15-Min AI Audit</h1>
+        <p>Tell us where you’re losing leads or wasting time—we’ll show you what’s actually worth automating.</p>
+      </div>
     </section>
 
-    <section class="content">
-        <div class="container">
-            <div class="contact-wrapper">
-                <div class="contact-info">
-                    <h2>Get in Touch</h2>
-                    <p>Have questions? We'd love to hear from you. Send us a message and we'll respond as soon as possible.</p>
-                    
-                    <div class="contact-details">
-                        <div class="contact-item">
-                            <h3>Email</h3>
-                            <p><a href="mailto:info@brivoson.com">info@brivoson.com</a></p>
-                        </div>
-                        <div class="contact-item">
-                            <h3>Phone</h3>
-                            <p><a href="tel:+1-555-123-4567">+1 (555) 123-4567</a></p>
-                        </div>
-                        <div class="contact-item">
-                            <h3>Hours</h3>
-                            <p>Monday - Friday: 9AM - 6PM<br>Saturday - Sunday: Closed</p>
-                        </div>
-                    </div>
-                </div>
+    <section class="section" id="book">
+      <div class="container contact-grid">
+        <!-- Left Column -->
+        <div class="info-panel">
+          <div class="info-card">
+            <h3>Direct Contact</h3>
+            <ul class="contact-list">
+              <li>
+                <strong>Email</strong>
+                <a href="mailto:phil@brivoson.com">phil@brivoson.com</a>
+              </li>
+              <li>
+                <strong>Service Area</strong>
+                Midlothian, TX · Serving Dallas–Fort Worth (Fort Worth, Arlington, Dallas, Plano, Frisco &amp; surrounding cities)
+              </li>
+              <li>
+                <strong>Consultations</strong>
+                By appointment — Weekday Evenings &amp; Weekends (Central Time)
+              </li>
+            </ul>
+          </div>
 
-                <div class="contact-form">
-                    <h2>Send us a Message</h2>
-                    <form>
-                        <div class="form-group">
-                            <label for="name">Name</label>
-                            <input type="text" id="name" name="name" required>
-                        </div>
-                        <div class="form-group">
-                            <label for="email">Email</label>
-                            <input type="email" id="email" name="email" required>
-                        </div>
-                        <div class="form-group">
-                            <label for="subject">Subject</label>
-                            <input type="text" id="subject" name="subject" required>
-                        </div>
-                        <div class="form-group">
-                            <label for="message">Message</label>
-                            <textarea id="message" name="message" rows="5" required></textarea>
-                        </div>
-                        <button type="submit" class="cta-button">Send Message</button>
-                    </form>
-                </div>
+          <div class="info-card">
+            <h3>Prefer to Pick a Time Slot Directly?</h3>
+            <p style="color: var(--text-muted); font-size: 0.94rem; margin-bottom: 1rem;">
+              Book an evening or Saturday 15-minute slot on the calendar, or submit the form on this page and I’ll reply within one business day.
+            </p>
+            <!-- TODO: Replace href="#audit-form" with your live Cal.com or Calendly scheduling link (e.g. https://cal.com/phil-brivoson/15min) -->
+            <a href="#audit-form" class="btn btn-outline" style="width: 100%;">
+              Schedule 15-Min Consultation
+            </a>
+          </div>
+
+          <div class="info-card">
+            <h3>What happens on the 15-minute call?</h3>
+            <ul class="check-list" style="margin-bottom: 0;">
+              <li>We map out how leads currently contact you and where drop-offs happen.</li>
+              <li>I show you a working demo tailored to your industry—no slide decks or pressure.</li>
+              <li>You walk away with a clear recommendation and fixed-price quote if it makes sense.</li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- Right Column -->
+        <div class="form-card">
+          <h2>Request Your Free Audit</h2>
+          <p>Share a few details about your business and what you’d like to streamline.</p>
+
+          <!-- Optional: add data-endpoint="https://your-endpoint" to POST directly instead of mailto fallback -->
+          <form id="audit-form" novalidate>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="name">Your Name *</label>
+                <input type="text" id="name" name="name" placeholder="Jane Doe" required />
+              </div>
+              <div class="form-group">
+                <label for="business">Business Name</label>
+                <input type="text" id="business" name="business" placeholder="DFW Comfort HVAC" />
+              </div>
             </div>
-        </div>
-    </section>
 
-    <footer>
-        <div class="container">
-            <p>&copy; 2026 Brivoson. All rights reserved.</p>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="email">Email Address *</label>
+                <input type="email" id="email" name="email" placeholder="you@company.com" required />
+              </div>
+              <div class="form-group">
+                <label for="phone">Phone (Optional)</label>
+                <input type="tel" id="phone" name="phone" placeholder="(817) 555-0140" />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <div class="form-group">
+                <label for="industry">Industry</label>
+                <select id="industry" name="industry">
+                  <option value="">Select your industry...</option>
+                  <option value="Home / Field Services (HVAC, Plumbing, Electrical, Roofing)">Home / Field Services (HVAC, Plumbing, Roofing)</option>
+                  <option value="Auto / Mobile Mechanic / Detailing">Auto / Mobile Mechanic / Detailing</option>
+                  <option value="Medical / Dental / Clinic / Med Spa">Medical / Dental / Clinic / Med Spa</option>
+                  <option value="Professional Services (Law, CPA, Real Estate)">Professional Services (Law, CPA, Real Estate)</option>
+                  <option value="Other DFW Local Business">Other DFW Local Business</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="interest">What are you interested in?</label>
+                <select id="interest" name="interest">
+                  <option value="">Not sure yet — recommend after audit</option>
+                  <option value="Smart Lead & Booking System ($1,500+)">Smart Lead &amp; Booking System ($1,500+)</option>
+                  <option value="24/7 AI Receptionist & Quote Assistant ($2,000+)">24/7 AI Receptionist &amp; Quote Assistant ($2,000+)</option>
+                  <option value="Custom AI Workflow Automation ($2,500+)">Custom AI Workflow Automation ($2,500+)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-group">
+              <label for="message">Biggest bottleneck / what would you like to automate? *</label>
+              <textarea id="message" name="message" rows="4" placeholder="Example: We miss 4–5 calls a day while on job sites and spend evenings typing out quotes..." required></textarea>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-lg" style="width: 100%;">
+              Send Audit Request
+            </button>
+
+            <div id="form-status" class="form-status" role="status" aria-live="polite"></div>
+          </form>
         </div>
-    </footer>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer__grid">
+        <div>
+          <div class="footer__brand">Brivoson</div>
+          <p>
+            Practical AI automation and custom web systems for local Dallas–Fort Worth businesses. Built with 15+ years of mission-critical software engineering discipline.
+          </p>
+        </div>
+        <div>
+          <h4>Navigation</h4>
+          <ul>
+            <li><a href="index.html">Home</a></li>
+            <li><a href="services.html">Services &amp; Pricing</a></li>
+            <li><a href="about.html">About</a></li>
+            <li><a href="contact.html">Book Free Audit</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>DFW Contact</h4>
+          <ul>
+            <li><a href="mailto:phil@brivoson.com">phil@brivoson.com</a></li>
+            <li>Midlothian, TX</li>
+            <li>Serving Fort Worth, Dallas, Arlington, Plano &amp; DFW</li>
+            <li>Consultations by appointment (Evenings &amp; Weekends)</li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer__bottom">
+        <span>&copy; 2026 Brivoson. All rights reserved.</span>
+        <span>Engineered in Midlothian, Texas</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="script.js" defer></script>
 </body>
 </html>

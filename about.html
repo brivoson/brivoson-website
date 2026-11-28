@@ -1,52 +1,187 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>About Us - Brivoson</title>
-    <link rel="stylesheet" href="styles.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>About | Brivoson — Senior DFW Software &amp; AI Engineer</title>
+  <meta name="description" content="Meet Phil Breedlove, founder of Brivoson in Midlothian, TX. Bringing 15+ years of mission-critical aerospace, defense, and enterprise engineering to DFW local businesses." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-    <nav class="navbar">
-        <div class="container">
-            <div class="logo">Brivoson</div>
-            <ul class="nav-links">
-                <li><a href="index.html">Home</a></li>
-                <li><a href="about.html" class="active">About</a></li>
-                <li><a href="services.html">Services</a></li>
-                <li><a href="contact.html">Contact</a></li>
-            </ul>
-        </div>
-    </nav>
+  <header class="navbar">
+    <div class="container navbar__inner">
+      <a href="index.html" class="brand">
+        <span class="brand__mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L3 7v10l9 5 9-5V7l-9-5z" />
+            <path d="M12 22V12" />
+            <path d="M21 7l-9 5-9-5" />
+          </svg>
+        </span>
+        <span>Brivoson</span>
+      </a>
 
+      <nav aria-label="Primary navigation">
+        <ul class="nav-links">
+          <li><a href="index.html">Home</a></li>
+          <li><a href="services.html">Services</a></li>
+          <li><a href="about.html" class="active">About</a></li>
+          <li><a href="contact.html">Contact</a></li>
+        </ul>
+      </nav>
+
+      <div class="nav-actions">
+        <a href="contact.html#book" class="btn btn-primary btn-sm">Book Free Audit</a>
+        <button type="button" class="nav-toggle" aria-label="Toggle navigation menu" aria-expanded="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <line x1="3" y1="12" x2="21" y2="12" />
+            <line x1="3" y1="18" x2="21" y2="18" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
     <section class="page-header">
-        <div class="container">
-            <h1>About Brivoson</h1>
-        </div>
+      <div class="container">
+        <span class="eyebrow eyebrow--dark">About Brivoson</span>
+        <h1>Senior engineering discipline — applied to DFW small businesses.</h1>
+        <p>Enterprise reliability and practical AI automation, delivered directly by the engineer who writes the code.</p>
+      </div>
     </section>
 
-    <section class="content">
-        <div class="container">
-            <h2>Our Story</h2>
-            <p>Founded with a mission to deliver exceptional business solutions, Brivoson has been at the forefront of innovation and excellence. We believe in building long-term partnerships with our clients by providing reliable, professional, and cutting-edge services.</p>
-
-            <h2>Our Mission</h2>
-            <p>To empower businesses with intelligent solutions that drive growth, efficiency, and success in an ever-evolving marketplace.</p>
-
-            <h2>Our Values</h2>
-            <ul class="values-list">
-                <li><strong>Innovation:</strong> We embrace new ideas and technologies to stay ahead of the curve.</li>
-                <li><strong>Integrity:</strong> We conduct business with transparency and honesty.</li>
-                <li><strong>Excellence:</strong> We strive for the highest standards in everything we do.</li>
-                <li><strong>Customer Focus:</strong> Your success is our success.</li>
-            </ul>
+    <!-- Founder Story -->
+    <section class="section">
+      <div class="container about-split">
+        <div class="prose">
+          <span class="eyebrow">Meet the Founder</span>
+          <h2>Hi, I’m Phil Breedlove.</h2>
+          <p>
+            I founded Brivoson in Midlothian, Texas to give local Dallas–Fort Worth business owners direct access to senior-level software and AI engineering—without the inflated retainers or junior handoffs of a traditional marketing agency.
+          </p>
+          <p>
+            Over the past <strong>15+ years</strong>, I’ve built mission-critical software across aerospace, defense, and enterprise environments—working on embedded systems, network modeling and simulation, and high-reliability platforms where failure isn’t an option.
+          </p>
+          <p>
+            Outside of large enterprise teams, I’ve also designed, launched, and scaled commercial web platforms from scratch—including leading development on a transaction platform that processed over <strong>$37M in volume</strong>, building production AI applications with automated billing, and shipping custom lead-and-dispatch software for local Texas service businesses.
+          </p>
+          <p>
+            Too many DFW owners get pitched generic "AI hype" or locked into bloated SaaS tools that don’t fit how they actually run jobs. My goal with Brivoson is simple: build fast, dependable systems that answer customers immediately, cut manual admin work, and pay for themselves quickly.
+          </p>
         </div>
+
+        <aside class="profile-card">
+          <div class="profile-avatar" aria-hidden="true">PB</div>
+          <h3>Phil Breedlove</h3>
+          <p style="color: var(--text-muted); font-size: 0.95rem;">Principal Engineer &amp; Founder, Brivoson</p>
+          <ul class="profile-meta">
+            <li><strong>Location:</strong> Midlothian, TX (Serving all of DFW)</li>
+            <li><strong>Experience:</strong> 15+ years mission-critical aerospace, defense &amp; full-stack software</li>
+            <li><strong>Commercial Track Record:</strong> $37M+ platform volume, production AI &amp; local trade apps</li>
+            <li><strong>Education:</strong> B.S. in Computer Science</li>
+            <li><strong>Direct Email:</strong> <a href="mailto:phil@brivoson.com" style="color: var(--primary); font-weight: 600;">phil@brivoson.com</a></li>
+          </ul>
+        </aside>
+      </div>
     </section>
 
-    <footer>
-        <div class="container">
-            <p>&copy; 2026 Brivoson. All rights reserved.</p>
+    <!-- Principles -->
+    <section class="section section--subtle">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow">How We Work</span>
+          <h2 class="section-title">Four engineering principles behind every build</h2>
         </div>
-    </footer>
+
+        <div class="grid-2">
+          <article class="card">
+            <h3>1. Direct Senior Engineer Access</h3>
+            <p>
+              You talk directly to the person architecting and coding your system—never an account manager reading from a script or outsourcing your project overseas.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>2. Practical ROI Over AI Hype</h3>
+            <p>
+              If a reliable intake form and instant SMS alert solves your problem better than a chatbot, I’ll tell you. Every feature has to save time or win booked jobs.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>3. Built Like Production Software</h3>
+            <p>
+              Clean error handling, database backups, SMS/email fail-safes, and strict AI guardrails—so a customer inquiry is never dropped even if a third-party API hiccups.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3>4. You Own Everything</h3>
+            <p>
+              Your domain, your customer data, and your custom codebase belong to your business—with transparent documentation and zero vendor lock-in.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA Banner -->
+    <section class="section">
+      <div class="container">
+        <div class="cta-banner">
+          <h2>Want a straight-shooting opinion on your workflow?</h2>
+          <p>
+            Schedule a free 15-minute audit—available weekday evenings and weekends across DFW.
+          </p>
+          <div class="cta-banner__actions">
+            <a href="contact.html#book" class="btn btn-primary btn-lg">Book Your Free Audit</a>
+            <a href="services.html" class="btn btn-ghost btn-lg">Explore Packages</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer__grid">
+        <div>
+          <div class="footer__brand">Brivoson</div>
+          <p>
+            Practical AI automation and custom web systems for local Dallas–Fort Worth businesses. Built with 15+ years of mission-critical software engineering discipline.
+          </p>
+        </div>
+        <div>
+          <h4>Navigation</h4>
+          <ul>
+            <li><a href="index.html">Home</a></li>
+            <li><a href="services.html">Services &amp; Pricing</a></li>
+            <li><a href="about.html">About</a></li>
+            <li><a href="contact.html">Book Free Audit</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>DFW Contact</h4>
+          <ul>
+            <li><a href="mailto:phil@brivoson.com">phil@brivoson.com</a></li>
+            <li>Midlothian, TX</li>
+            <li>Serving Fort Worth, Dallas, Arlington, Plano &amp; DFW</li>
+            <li>Consultations by appointment (Evenings &amp; Weekends)</li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer__bottom">
+        <span>&copy; 2026 Brivoson. All rights reserved.</span>
+        <span>Engineered in Midlothian, Texas</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="script.js" defer></script>
 </body>
 </html>

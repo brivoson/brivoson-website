@@ -1,64 +1,352 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Brivoson - Business Solutions</title>
-    <link rel="stylesheet" href="styles.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Brivoson | AI Automation &amp; Custom Web Systems for DFW Businesses</title>
+  <meta name="description" content="Stop losing customers to missed calls, slow quotes, and manual busywork. Fixed-price AI automation and custom web systems for Dallas–Fort Worth local businesses." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-    <nav class="navbar">
-        <div class="container">
-            <div class="logo">Brivoson</div>
-            <ul class="nav-links">
-                <li><a href="index.html" class="active">Home</a></li>
-                <li><a href="about.html">About</a></li>
-                <li><a href="services.html">Services</a></li>
-                <li><a href="contact.html">Contact</a></li>
-            </ul>
-        </div>
-    </nav>
+  <header class="navbar">
+    <div class="container navbar__inner">
+      <a href="index.html" class="brand">
+        <span class="brand__mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2L3 7v10l9 5 9-5V7l-9-5z" />
+            <path d="M12 22V12" />
+            <path d="M21 7l-9 5-9-5" />
+          </svg>
+        </span>
+        <span>Brivoson</span>
+      </a>
 
+      <nav aria-label="Primary navigation">
+        <ul class="nav-links">
+          <li><a href="index.html" class="active">Home</a></li>
+          <li><a href="services.html">Services</a></li>
+          <li><a href="about.html">About</a></li>
+          <li><a href="contact.html">Contact</a></li>
+        </ul>
+      </nav>
+
+      <div class="nav-actions">
+        <a href="contact.html#book" class="btn btn-primary btn-sm">Book Free Audit</a>
+        <button type="button" class="nav-toggle" aria-label="Toggle navigation menu" aria-expanded="false">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <line x1="3" y1="12" x2="21" y2="12" />
+            <line x1="3" y1="18" x2="21" y2="18" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
     <section class="hero">
-        <div class="container">
-            <h1>Welcome to Brivoson</h1>
-            <p>Professional Business Solutions for Modern Enterprises</p>
-            <button class="cta-button">Get Started</button>
+      <div class="container hero__content">
+        <span class="eyebrow eyebrow--dark">Dallas–Fort Worth · AI &amp; Custom Software</span>
+        <h1>AI Automation &amp; Custom Web Systems for DFW Local Businesses</h1>
+        <p class="hero__subtitle">
+          Stop losing customers to missed calls, slow quotes, and manual busywork. Built by a senior DFW software engineer with 15+ years of mission-critical experience — delivered in weeks, not months.
+        </p>
+        <div class="hero__cta-row">
+          <a href="contact.html#book" class="btn btn-primary btn-lg">Book a Free 15-Min AI Audit</a>
+          <a href="services.html" class="btn btn-ghost btn-lg">View Packages &amp; Pricing</a>
         </div>
+
+        <div class="trust-strip">
+          <div class="trust-item">
+            <span class="trust-item__value">15+ Years Experience</span>
+            <span class="trust-item__label">Mission-critical engineering</span>
+          </div>
+          <div class="trust-item">
+            <span class="trust-item__value">Midlothian &amp; DFW</span>
+            <span class="trust-item__label">Local builder you can meet</span>
+          </div>
+          <div class="trust-item">
+            <span class="trust-item__value">Fixed-Price Scope</span>
+            <span class="trust-item__label">No hourly billing surprises</span>
+          </div>
+          <div class="trust-item">
+            <span class="trust-item__value">100% Ownership</span>
+            <span class="trust-item__label">You own your code &amp; data</span>
+          </div>
+        </div>
+      </div>
     </section>
 
-    <section class="features">
-        <div class="container">
-            <h2>Why Choose Us</h2>
-            <div class="feature-grid">
-                <div class="feature-card">
-                    <h3>Innovative</h3>
-                    <p>Cutting-edge technology and best practices to drive your business forward.</p>
-                </div>
-                <div class="feature-card">
-                    <h3>Reliable</h3>
-                    <p>Dependable solutions you can trust with your business-critical operations.</p>
-                </div>
-                <div class="feature-card">
-                    <h3>Professional</h3>
-                    <p>Expert team dedicated to delivering exceptional results and support.</p>
-                </div>
+    <!-- Problem / Value -->
+    <section class="section">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow">Why DFW Owners Upgrade</span>
+          <h2 class="section-title">Practical systems that pay for themselves in booked jobs</h2>
+          <p class="section-lead">
+            Most local businesses don’t need flashy tech buzzwords. You need a reliable system that captures every inquiry, replies immediately, and keeps your schedule full.
+          </p>
+        </div>
+
+        <div class="grid-3">
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" />
+              </svg>
             </div>
+            <h3>Capture Leads While You’re on the Job</h3>
+            <p>
+              When you’re under a hood, on a roof, or with a patient, missed callers move on to the next Google result. Smart intake forms and instant text alerts lock the lead in automatically.
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+              </svg>
+            </div>
+            <h3>Answer Questions 24/7 Without Extra Staff</h3>
+            <p>
+              An AI receptionist trained strictly on your services, coverage area, and policies answers customer questions at 10 PM and hands you structured job details by morning.
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-icon" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+              </svg>
+            </div>
+            <h3>Cut Hours of Weekly Admin Busywork</h3>
+            <p>
+              Replace sticky notes, manual follow-up texts, and copy-paste quoting with streamlined workflows, automated review requests, and a clean dashboard built around how you work.
+            </p>
+          </article>
         </div>
+      </div>
     </section>
 
-    <section class="cta-section">
-        <div class="container">
-            <h2>Ready to Transform Your Business?</h2>
-            <p>Contact us today to learn how we can help.</p>
-            <button class="cta-button secondary">Contact Us</button>
+    <!-- Core Packages Preview -->
+    <section class="section section--subtle">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow">Productized Packages</span>
+          <h2 class="section-title">Clear deliverables. Fixed timelines.</h2>
+          <p class="section-lead">
+            Every system is built on battle-tested software architecture and tailored to your DFW business—no bloated agency retainers.
+          </p>
         </div>
+
+        <div class="grid-3">
+          <article class="card">
+            <span class="card-badge">Door-Opener · ~2 Weeks</span>
+            <h3>Smart Lead &amp; Booking System</h3>
+            <div class="package-price">$1,500 <span>starting</span></div>
+            <p class="package-meta">+ $150/mo optional hosting &amp; care</p>
+            <ul class="check-list">
+              <li>Fast, mobile-first custom website</li>
+              <li>Structured service-request &amp; quote intake</li>
+              <li>Instant owner email &amp; SMS lead alerts</li>
+              <li>Live customer status-tracking links</li>
+              <li>Private admin portal for managing requests</li>
+            </ul>
+            <a href="services.html#packages" class="btn btn-outline">See Full Deliverables</a>
+          </article>
+
+          <article class="card card--featured">
+            <span class="card-badge card-badge--amber">Most Popular · ~2 Weeks</span>
+            <h3>24/7 AI Receptionist &amp; Quote Assistant</h3>
+            <div class="package-price">$2,000 <span>starting</span></div>
+            <p class="package-meta">+ $200/mo optional hosting &amp; AI care</p>
+            <ul class="check-list">
+              <li>Custom AI chat widget trained on your business</li>
+              <li>Qualifies leads &amp; gathers job details automatically</li>
+              <li>Instant structured handoff to your inbox/phone</li>
+              <li>Strict pricing &amp; policy guardrails built in</li>
+              <li>Missed-call text-back workflow ready</li>
+            </ul>
+            <a href="services.html#packages" class="btn btn-primary">See Full Deliverables</a>
+          </article>
+
+          <article class="card">
+            <span class="card-badge">Tailored Build · Fixed Scope</span>
+            <h3>Custom AI Workflow Automation</h3>
+            <div class="package-price">$2,500 <span>starting</span></div>
+            <p class="package-meta">Scoped cleanly after your 15-min audit</p>
+            <ul class="check-list">
+              <li>Automated Google review follow-up sequences</li>
+              <li>AI estimate &amp; proposal drafting from job notes</li>
+              <li>Internal SOP / handbook Q&amp;A assistant</li>
+              <li>Invoice, PDF, or form data extraction</li>
+              <li>Custom legacy software &amp; API integrations</li>
+            </ul>
+            <a href="services.html#packages" class="btn btn-outline">See Full Deliverables</a>
+          </article>
+        </div>
+      </div>
     </section>
 
-    <footer>
-        <div class="container">
-            <p>&copy; 2026 Brivoson. All rights reserved.</p>
+    <!-- Portfolio / Proof -->
+    <section class="section" id="work">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow">Real Production Systems</span>
+          <h2 class="section-title">Built &amp; Running in Production</h2>
+          <p class="section-lead">
+            Not mockups or slide decks—these are live, deployed web and AI systems engineered and operated by Brivoson.
+          </p>
         </div>
-    </footer>
+
+        <div class="grid-3">
+          <article class="card">
+            <span class="card-badge">Local DFW Trade</span>
+            <h3>Salas Mobile Mechanic LLC</h3>
+            <p>
+              End-to-end digital intake and job-management system for a Midlothian mobile mechanic—replacing chaotic phone tag with structured vehicle requests, instant notifications, customer status links, and an admin portal.
+            </p>
+            <div class="tech-tags">
+              <span class="tag">Next.js</span>
+              <span class="tag">Twilio SMS</span>
+              <span class="tag">Admin Portal</span>
+              <span class="tag">Job Tracking</span>
+            </div>
+            <a href="https://salasmobilemechanic.com" target="_blank" rel="noopener noreferrer" class="card-link">
+              Visit Live Site →
+            </a>
+          </article>
+
+          <article class="card">
+            <span class="card-badge">AI Platform</span>
+            <h3>Brivoson Multi-Bot AI Hub</h3>
+            <p>
+              Custom AI assistant engine supporting business-specific personas, scoped knowledge, scheduled jobs, persistent memory, and a secure external API for embedding tailored assistants onto client websites.
+            </p>
+            <div class="tech-tags">
+              <span class="tag">Node.js</span>
+              <span class="tag">Multi-Model LLM</span>
+              <span class="tag">External Widget API</span>
+              <span class="tag">Automation</span>
+            </div>
+            <a href="services.html#packages" class="card-link">
+              See AI Receptionist Package →
+            </a>
+          </article>
+
+          <article class="card">
+            <span class="card-badge">Full-Stack AI SaaS</span>
+            <h3>Unbounded Tales</h3>
+            <p>
+              Production full-stack AI web application featuring user authentication, Stripe checkout &amp; subscription billing, stateful game logic, and multi-model text and image generation pipelines.
+            </p>
+            <div class="tech-tags">
+              <span class="tag">Next.js</span>
+              <span class="tag">PostgreSQL</span>
+              <span class="tag">Stripe</span>
+              <span class="tag">Generative AI</span>
+            </div>
+            <a href="https://unboundedtales.com" target="_blank" rel="noopener noreferrer" class="card-link">
+              Visit Live App →
+            </a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- How It Works -->
+    <section class="section section--dark">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow eyebrow--dark">Simple Process</span>
+          <h2 class="section-title">How we go from bottleneck to live system</h2>
+          <p class="section-lead">
+            Designed for busy business owners—clear milestones, minimal meetings, and fast execution.
+          </p>
+        </div>
+
+        <div class="steps-grid">
+          <div class="step-card">
+            <span class="step-num">STEP 01</span>
+            <h3>Free 15-Min AI Audit</h3>
+            <p>
+              We look at how leads find you, where calls or quotes fall through the cracks, and which single automation will pay back fastest. No hard sell.
+            </p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">STEP 02</span>
+            <h3>Fixed-Price 2-Week Build</h3>
+            <p>
+              You get a clear scope and fixed price upfront. We build, configure, and test your site, intake flow, or AI assistant in ~2 weeks without disrupting daily operations.
+            </p>
+          </div>
+          <div class="step-card">
+            <span class="step-num">STEP 03</span>
+            <h3>Launch &amp; Optional Care</h3>
+            <p>
+              We launch on fast, SSL-secured hosting and walk you through your admin tools. Keep full ownership of everything, with optional monthly maintenance if you want it hands-off.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CTA Banner -->
+    <section class="section">
+      <div class="container">
+        <div class="cta-banner">
+          <h2>Ready to stop losing leads while you work?</h2>
+          <p>
+            Book a free 15-minute audit—evenings and weekend consultations available across Dallas–Fort Worth.
+          </p>
+          <div class="cta-banner__actions">
+            <a href="contact.html#book" class="btn btn-primary btn-lg">Book Your Free 15-Min Audit</a>
+            <a href="mailto:phil@brivoson.com" class="btn btn-ghost btn-lg">Email phil@brivoson.com</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <div class="footer__grid">
+        <div>
+          <div class="footer__brand">Brivoson</div>
+          <p>
+            Practical AI automation and custom web systems for local Dallas–Fort Worth businesses. Built with 15+ years of mission-critical software engineering discipline.
+          </p>
+        </div>
+        <div>
+          <h4>Navigation</h4>
+          <ul>
+            <li><a href="index.html">Home</a></li>
+            <li><a href="services.html">Services &amp; Pricing</a></li>
+            <li><a href="about.html">About</a></li>
+            <li><a href="contact.html">Book Free Audit</a></li>
+          </ul>
+        </div>
+        <div>
+          <h4>DFW Contact</h4>
+          <ul>
+            <li><a href="mailto:phil@brivoson.com">phil@brivoson.com</a></li>
+            <li>Midlothian, TX</li>
+            <li>Serving Fort Worth, Dallas, Arlington, Plano &amp; DFW</li>
+            <li>Consultations by appointment (Evenings &amp; Weekends)</li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer__bottom">
+        <span>&copy; 2026 Brivoson. All rights reserved.</span>
+        <span>Engineered in Midlothian, Texas</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="script.js" defer></script>
 </body>
 </html>

@@ -11,6 +11,21 @@
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="shortcut icon" href="/favicon.svg" />
   <link rel="stylesheet" href="styles.css" />
+  <script>
+    (function () {
+      if (navigator.globalPrivacyControl || navigator.doNotTrack === '1' || window.doNotTrack === '1') return;
+      if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') return;
+      var s = document.createElement('script');
+      s.defer = true;
+      s.src = '/u/script.js';
+      s.setAttribute('data-website-id', '70ca8951-5606-405a-8b15-4ca1d3db956d');
+      s.setAttribute('data-host-url', '/u');
+      s.setAttribute('data-do-not-track', 'true');
+      s.setAttribute('data-exclude-search', 'true');
+      s.setAttribute('data-exclude-hash', 'true');
+      document.head.appendChild(s);
+    })();
+  </script>
 </head>
 <body>
   <header class="navbar">
@@ -178,6 +193,7 @@
             <li><a href="services.html">Services &amp; Pricing</a></li>
             <li><a href="about.html">About</a></li>
             <li><a href="contact.html">Book Free Audit</a></li>
+            <li><a href="privacy.html">Privacy Policy</a></li>
           </ul>
         </div>
         <div>

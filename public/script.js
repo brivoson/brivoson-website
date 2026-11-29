@@ -2,19 +2,9 @@
  * Brivoson site interactivity:
  *  - Mobile navigation toggle
  *  - Accessible FAQ accordion
- *  - Audit / Contact form handler (optional JSON endpoint + zero-backend mailto/clipboard fallback)
- *  - Floating AI Assistant preview widget (ready to wire to a chat.brivoson.com proxy)
+ *  - Audit / Contact form handler (POSTs to /api/contact with mailto/clipboard fallback)
+ *  - Floating AI Assistant widget (proxied via same-origin POST /api/chat/message)
  */
-
-// Live Chat Hub connection (uses the origin-allowlisted /api/public/:slug/* routes
-// in Projects/chat). Falls back to local demo replies if the Chat Hub or `brivoson`
-// bot isn't reachable/configured yet.
-const CHAT_HUB_BASE =
-  window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost'
-    ? 'http://127.0.0.1:3013'
-    : 'https://chat.brivoson.com';
-const CHAT_BOT_SLUG = 'brivoson';
-const CHAT_STORAGE_KEY = `brivoson_chat_conv_${CHAT_BOT_SLUG}`;
 
 document.addEventListener('DOMContentLoaded', () => {
   initMobileNav();
@@ -68,6 +58,7 @@ function initAuditForm() {
     const industry = (form.querySelector('#industry')?.value || '').trim();
     const interest = (form.querySelector('#interest')?.value || '').trim();
     const message = (form.querySelector('#message')?.value || '').trim();
+    const website = (form.querySelector('input[name="website"]')?.value || '').trim();
 
     if (!name || !email || !message) {
       renderStatus(statusEl, 'error', 'Please fill in your name, email address, and what you would like to automate.');
@@ -80,27 +71,32 @@ function initAuditForm() {
       return;
     }
 
-    const payload = { name, business, email, phone, industry, interest, message };
-    const endpoint = (form.getAttribute('data-endpoint') || '').trim();
+    const payload = { name, business, email, phone, industry, interest, message, website };
+    const endpoint = (form.getAttribute('data-endpoint') || '/api/contact').trim();
 
-    if (endpoint) {
-      try {
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify(payload),
-        });
-        if (!res.ok) throw new Error('Request failed');
-        renderStatus(
-          statusEl,
-          'success',
-          'Thanks! Your audit request has been received. Phil will follow up from phil@brivoson.com within one business day.'
-        );
-        form.reset();
-        return;
-      } catch (_err) {
-        // Fall through to mailto + clipboard confirmation so no lead is ever lost.
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status >= 400 && res.status < 500) {
+          renderStatus(statusEl, 'error', data.error || 'Please check your form details and try again.');
+          return;
+        }
+        throw new Error(data.error || 'Request failed');
       }
+      renderStatus(
+        statusEl,
+        'success',
+        `Thanks${data.id ? ` (Ref: ${data.id})` : ''}! Your audit request has been received. Phil will follow up from phil@brivoson.com within one business day.`
+      );
+      form.reset();
+      return;
+    } catch (_err) {
+      // Fall through to mailto + clipboard confirmation if backend is unreachable.
     }
 
     const summaryLines = [
@@ -119,7 +115,6 @@ function initAuditForm() {
     const subject = `DFW AI Audit Request — ${business || name}`;
     const mailtoHref = `mailto:phil@brivoson.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(summaryText)}`;
 
-    // Open user's email client as the primary static send mechanism
     window.location.href = mailtoHref;
 
     renderStatus(
@@ -168,6 +163,9 @@ function renderStatus(container, kind, text, options = {}) {
 }
 
 function initChatWidget() {
+  const DEFAULT_GREETING =
+    'Hi! I’m the Brivoson AI Assistant. Ask about packages, turnaround times, or how an AI system captures leads for your DFW business.';
+
   const fab = document.createElement('button');
   fab.type = 'button';
   fab.className = 'chat-fab';
@@ -178,19 +176,20 @@ function initChatWidget() {
   const drawer = document.createElement('aside');
   drawer.id = 'brivoson-chat-drawer';
   drawer.className = 'chat-drawer';
-  drawer.setAttribute('aria-label', 'Brivoson AI Assistant Preview');
+  drawer.setAttribute('aria-label', 'Brivoson AI Assistant');
   drawer.innerHTML = `
     <div class="chat-drawer__header">
       <div>
         <div class="chat-drawer__title">Brivoson AI Assistant</div>
         <div class="chat-drawer__sub">Powered by Brivoson Chat · DFW AI &amp; Web</div>
       </div>
-      <button type="button" class="chat-drawer__close" aria-label="Close assistant">×</button>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button type="button" class="chat-drawer__close" id="chat-reset-btn" title="Start a new chat" style="width:auto;padding:0 8px;font-size:0.75rem;">New</button>
+        <button type="button" class="chat-drawer__close" aria-label="Close assistant">×</button>
+      </div>
     </div>
     <div class="chat-drawer__messages" id="chat-messages">
-      <div class="chat-msg chat-msg--bot">
-        Hi! I’m a preview of the AI assistant Brivoson builds for DFW businesses. Ask about packages, turnaround times, or how an assistant captures leads for your company.
-      </div>
+      <div class="chat-msg chat-msg--bot">${DEFAULT_GREETING}</div>
     </div>
     <div class="chat-quick">
       <button type="button" class="chat-chip" data-prompt="What do packages cost?">Pricing</button>
@@ -199,7 +198,7 @@ function initChatWidget() {
       <button type="button" class="chat-chip" data-prompt="How do I book an audit?">Book Audit</button>
     </div>
     <form class="chat-drawer__form" id="chat-widget-form">
-      <input type="text" id="chat-widget-input" placeholder="Ask a question..." autocomplete="off" />
+      <input type="text" id="chat-widget-input" placeholder="Ask a question..." maxlength="1500" autocomplete="off" />
       <button type="submit" class="btn btn-primary btn-sm">Send</button>
     </form>
   `;
@@ -207,7 +206,8 @@ function initChatWidget() {
   document.body.appendChild(fab);
   document.body.appendChild(drawer);
 
-  const closeBtn = drawer.querySelector('.chat-drawer__close');
+  const closeBtn = drawer.querySelector('.chat-drawer__close[aria-label="Close assistant"]');
+  const resetBtn = drawer.querySelector('#chat-reset-btn');
   const messagesEl = drawer.querySelector('#chat-messages');
   const form = drawer.querySelector('#chat-widget-form');
   const input = drawer.querySelector('#chat-widget-input');
@@ -224,6 +224,13 @@ function initChatWidget() {
 
   closeBtn?.addEventListener('click', () => setDrawerOpen(false));
 
+  resetBtn?.addEventListener('click', async () => {
+    await fetch('/api/chat/reset', { method: 'POST' }).catch(() => {});
+    if (messagesEl) {
+      messagesEl.innerHTML = `<div class="chat-msg chat-msg--bot">${DEFAULT_GREETING}</div>`;
+    }
+  });
+
   drawer.querySelectorAll('.chat-chip').forEach((chip) => {
     chip.addEventListener('click', () => {
       const prompt = chip.getAttribute('data-prompt') || '';
@@ -239,21 +246,7 @@ function initChatWidget() {
     handleUserMessage(text);
   });
 
-  let conversationId = Number(sessionStorage.getItem(CHAT_STORAGE_KEY)) || null;
   let sending = false;
-
-  async function ensureConversation() {
-    if (conversationId) return conversationId;
-    const res = await fetch(`${CHAT_HUB_BASE}/api/public/${encodeURIComponent(CHAT_BOT_SLUG)}/conversation`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-    });
-    if (!res.ok) throw new Error('unable to start session');
-    const data = await res.json();
-    conversationId = data.id;
-    sessionStorage.setItem(CHAT_STORAGE_KEY, String(conversationId));
-    return conversationId;
-  }
 
   async function handleUserMessage(text) {
     if (sending) return;
@@ -262,31 +255,24 @@ function initChatWidget() {
     const pendingBubble = appendMessage('bot', 'Thinking...');
 
     try {
-      const cid = await ensureConversation();
-      let res = await fetch(`${CHAT_HUB_BASE}/api/public/${encodeURIComponent(CHAT_BOT_SLUG)}/messages`, {
+      const res = await fetch('/api/chat/message', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ conversationId: cid, content: text }),
+        body: JSON.stringify({ content: text }),
       });
-
-      if (res.status === 404) {
-        conversationId = null;
-        sessionStorage.removeItem(CHAT_STORAGE_KEY);
-        const freshCid = await ensureConversation();
-        res = await fetch(`${CHAT_HUB_BASE}/api/public/${encodeURIComponent(CHAT_BOT_SLUG)}/messages`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ conversationId: freshCid, content: text }),
-        });
-      }
 
       const data = await res.json().catch(() => ({}));
       if (res.status === 429) {
         pendingBubble.textContent = data.error || 'Please wait a moment before sending another message.';
         return;
       }
+      if (res.status === 503 && data.error === 'chat_unconfigured') {
+        pendingBubble.textContent = getDemoReply(text);
+        return;
+      }
       if (!res.ok || !data.reply) {
-        throw new Error(data.error || 'fallback');
+        pendingBubble.textContent = data.error || 'Sorry, I ran into an issue replying right now. Please try again or email phil@brivoson.com.';
+        return;
       }
       pendingBubble.textContent = data.reply;
     } catch (_err) {
@@ -320,7 +306,7 @@ function getDemoReply(input) {
     return 'Example: For Salas Mobile Mechanic LLC (Midlothian, TX), Brivoson built a fast site with service-request intake, instant owner alerts, live customer status links, and an admin portal—so leads are captured even while under a hood.';
   }
   if (q.includes('book') || q.includes('audit') || q.includes('contact') || q.includes('call') || q.includes('schedule')) {
-    return 'You can request a free 15-minute AI audit on the Contact page (contact.html#book) or email phil@brivoson.com directly. Consultations are available weekday evenings and weekends across DFW.';
+    return 'You can request a free 15-minute AI audit on the Contact page (/contact#book) or email phil@brivoson.com directly. Consultations are available weekday evenings and weekends across DFW.';
   }
   if (q.includes('time') || q.includes('long') || q.includes('week')) {
     return 'Most Lead & Booking systems and AI Receptionist builds launch in about 2 weeks with fixed pricing and zero agency bloat.';

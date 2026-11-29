@@ -1,0 +1,252 @@
+require('dotenv').config();
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const express = require('express');
+const cookieParser = require('cookie-parser');
+const nodemailer = require('nodemailer');
+
+const config = require('./config');
+
+const MAX_CHAT_LEN = 1500;
+const CONV_COOKIE = 'bv_chat_conv';
+
+function signValue(val, secret) {
+  const sig = crypto.createHmac('sha256', secret).update(String(val)).digest('base64url');
+  return `${val}.${sig}`;
+}
+
+function verifySignedValue(raw, secret) {
+  if (!raw || typeof raw !== 'string') return null;
+  const idx = raw.lastIndexOf('.');
+  if (idx <= 0) return null;
+  const val = raw.slice(0, idx);
+  const sig = raw.slice(idx + 1);
+  const expected = crypto.createHmac('sha256', secret).update(val).digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  return val;
+}
+
+function createRateLimiter({ windowMs = 60_000, max = 20 }) {
+  const buckets = new Map();
+  return function check(key) {
+    const now = Date.now();
+    const cutoff = now - windowMs;
+    const recent = (buckets.get(key) || []).filter((t) => t > cutoff);
+    if (recent.length >= max) return false;
+    recent.push(now);
+    buckets.set(key, recent);
+    return true;
+  };
+}
+
+function clientIp(req) {
+  const fwd = req.get('x-forwarded-for');
+  if (fwd) return fwd.split(',')[0].trim();
+  return req.socket?.remoteAddress || req.ip || 'unknown';
+}
+
+function createMailer(cfg) {
+  if (!cfg.smtp.host) return null;
+  return nodemailer.createTransport({
+    host: cfg.smtp.host,
+    port: cfg.smtp.port,
+    secure: cfg.smtp.port === 465,
+    auth: cfg.smtp.user ? { user: cfg.smtp.user, pass: cfg.smtp.pass } : undefined,
+  });
+}
+
+function createApp(overrides = {}) {
+  const cfg = { ...config, ...overrides };
+  const dataDir = cfg.dataDir || path.join(__dirname, 'data');
+  fs.mkdirSync(dataDir, { recursive: true });
+  const inquiriesFile = path.join(dataDir, 'inquiries.jsonl');
+  const mailer = createMailer(cfg);
+
+  const chatLimiter = createRateLimiter({ windowMs: 60_000, max: 20 });
+  const contactLimiter = createRateLimiter({ windowMs: 60_000, max: 8 });
+
+  const app = express();
+  app.use(express.json({ limit: '256kb' }));
+  app.use(cookieParser());
+  app.use(express.static(path.join(__dirname, 'public')));
+
+  // Clean URLs alongside .html paths
+  app.get('/services', (req, res) => res.sendFile(path.join(__dirname, 'public', 'services.html')));
+  app.get('/about', (req, res) => res.sendFile(path.join(__dirname, 'public', 'about.html')));
+  app.get('/contact', (req, res) => res.sendFile(path.join(__dirname, 'public', 'contact.html')));
+
+  async function chatFetch(urlPath, options = {}) {
+    const res = await fetch(`${cfg.chatBaseUrl}${urlPath}`, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${cfg.chatBotToken}`,
+        ...(options.headers || {}),
+      },
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(body.error || `chat hub error ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    return body;
+  }
+
+  function setConvCookie(res, convPublicId) {
+    res.cookie(CONV_COOKIE, signValue(convPublicId, cfg.cookieSecret), {
+      httpOnly: true,
+      sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production',
+      path: '/',
+      maxAge: 7 * 24 * 60 * 60 * 1000,
+    });
+  }
+
+  // POST /api/chat/reset — clear the visitor's current conversation cookie.
+  app.post('/api/chat/reset', (req, res) => {
+    res.clearCookie(CONV_COOKIE, { path: '/' });
+    res.json({ ok: true });
+  });
+
+  // POST /api/chat/message — server-side proxy to Chat Hub's /api/external/*.
+  app.post('/api/chat/message', async (req, res) => {
+    if (!cfg.chatBotToken) {
+      return res.status(503).json({ error: 'chat_unconfigured' });
+    }
+    if (!chatLimiter(clientIp(req))) {
+      return res.status(429).json({ error: 'Please wait a moment before sending another message.' });
+    }
+
+    const content = String(req.body?.content || '').trim();
+    if (!content) return res.status(400).json({ error: 'Message is required.' });
+    if (content.length > MAX_CHAT_LEN) {
+      return res.status(400).json({ error: `Message must be under ${MAX_CHAT_LEN} characters.` });
+    }
+
+    let convId = verifySignedValue(req.cookies?.[CONV_COOKIE], cfg.cookieSecret);
+    try {
+      if (!convId) {
+        const conv = await chatFetch('/api/external/conversation', { method: 'POST' });
+        convId = conv.publicId || String(conv.id);
+        setConvCookie(res, convId);
+      }
+
+      let data;
+      try {
+        data = await chatFetch('/api/external/messages', {
+          method: 'POST',
+          body: JSON.stringify({ conversationId: convId, content }),
+        });
+      } catch (err) {
+        if (err.status === 404) {
+          const conv = await chatFetch('/api/external/conversation', { method: 'POST' });
+          convId = conv.publicId || String(conv.id);
+          setConvCookie(res, convId);
+          data = await chatFetch('/api/external/messages', {
+            method: 'POST',
+            body: JSON.stringify({ conversationId: convId, content }),
+          });
+        } else {
+          throw err;
+        }
+      }
+
+      const assistantMsgs = (data.messages || []).filter((m) => m.role === 'assistant');
+      const reply = assistantMsgs.map((m) => m.content).filter(Boolean).join('\n\n');
+      res.json({ reply: reply || 'Thanks! How else can I help?' });
+    } catch (err) {
+      const status = err.status === 429 ? 429 : 502;
+      res.status(status).json({ error: err.message || 'Unable to reach assistant right now.' });
+    }
+  });
+
+  // POST /api/contact — save audit request to data/inquiries.jsonl and email owner if SMTP is configured.
+  app.post('/api/contact', async (req, res) => {
+    const body = req.body || {};
+    // Honeypot check: bots filling hidden `website` field get silent fake success.
+    if (body.website) {
+      return res.json({ ok: true, id: `BV-${Date.now().toString(36).toUpperCase()}` });
+    }
+    if (!contactLimiter(clientIp(req))) {
+      return res.status(429).json({ error: 'Too many requests — please wait a minute and try again.' });
+    }
+
+    const name = String(body.name || '').trim();
+    const business = String(body.business || '').trim();
+    const email = String(body.email || '').trim();
+    const phone = String(body.phone || '').trim();
+    const industry = String(body.industry || '').trim();
+    const interest = String(body.interest || '').trim();
+    const message = String(body.message || '').trim();
+
+    if (!name || !email || !message) {
+      return res.status(400).json({ error: 'Name, email, and message are required.' });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'Please enter a valid email address.' });
+    }
+
+    const id = `BV-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
+    const record = {
+      id,
+      name,
+      business,
+      email,
+      phone,
+      industry,
+      interest,
+      message,
+      created_at: new Date().toISOString(),
+    };
+
+    try {
+      fs.appendFileSync(inquiriesFile, JSON.stringify(record) + '\n', 'utf8');
+    } catch (err) {
+      console.error('[brivoson] failed to persist inquiry:', err);
+      return res.status(500).json({ error: 'Unable to save request right now. Please email phil@brivoson.com.' });
+    }
+
+    if (mailer && cfg.ownerEmail) {
+      const text = [
+        `New Brivoson Audit Request (${id})`,
+        `Name: ${name}`,
+        business ? `Business: ${business}` : null,
+        `Email: ${email}`,
+        phone ? `Phone: ${phone}` : null,
+        industry ? `Industry: ${industry}` : null,
+        interest ? `Interest: ${interest}` : null,
+        '',
+        message,
+      ]
+        .filter((x) => x !== null)
+        .join('\n');
+
+      mailer
+        .sendMail({
+          from: cfg.smtp.from,
+          to: cfg.ownerEmail,
+          replyTo: email,
+          subject: `DFW AI Audit Request — ${business || name} (${id})`,
+          text,
+        })
+        .catch((err) => console.error('[brivoson] inquiry email failed:', err.message));
+    }
+
+    res.status(201).json({ ok: true, id });
+  });
+
+  return app;
+}
+
+if (require.main === module) {
+  const app = createApp();
+  app.listen(config.port, config.host, () => {
+    console.log(`brivoson-website listening on http://${config.host}:${config.port}`);
+  });
+}
+
+module.exports = { createApp };

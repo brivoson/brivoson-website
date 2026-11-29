@@ -1,0 +1,16 @@
+[Unit]
+Description=Brivoson Website & Chat Proxy (brivoson.com)
+After=network.target chat.service
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/home/apps/brivoson-website
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=5
+Environment=NODE_ENV=production
+EnvironmentFile=/home/apps/brivoson-website/.env
+
+[Install]
+WantedBy=multi-user.target

@@ -449,7 +449,7 @@ function renderChatMarkdown(raw) {
 function getDemoReply(input) {
   const q = input.toLowerCase();
   if (q.includes('cost') || q.includes('price') || q.includes('pricing') || q.includes('much')) {
-    return 'Packages start at **$850** for a Custom Website & Smart Lead Intake (+ $49/mo optional hosting), **$1,150** for an AI Chat & Quote Assistant ($495 add-on for existing sites, + $79/mo optional hosting & AI upkeep), and **$1,400+** for Custom AI Workflow Automation.';
+    return 'Packages start at **$850** for a Custom Website & Smart Lead Intake (+ $49/mo optional hosting) and **$1,500** for an AI Chat Assistant & Lead Intake ($495 add-on for existing sites, + $79/mo optional hosting & AI upkeep). Custom AI Workflow Automation is custom-scoped—call or book a free audit at /contact#book to get a custom quote.';
   }
   if (q.includes('receptionist') || q.includes('chat') || q.includes('ai') || q.includes('bot')) {
     return 'Your AI chat assistant is trained strictly on your services, DFW service area, and rules. It answers customer FAQs after hours, collects job details, and sends structured leads straight to your inbox—without guessing prices.';

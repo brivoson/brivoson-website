@@ -10,6 +10,35 @@ const config = require('./config');
 
 const MAX_CHAT_LEN = 1500;
 const CONV_COOKIE = 'bv_chat_conv';
+const VERSIONED_ASSETS = ['styles.css', 'script.js', 'favicon.svg'];
+const HTML_PAGES = [
+  { routes: ['/', '/index.html'], file: 'index.html' },
+  { routes: ['/services', '/services.html'], file: 'services.html' },
+  { routes: ['/about', '/about.html'], file: 'about.html' },
+  { routes: ['/contact', '/contact.html'], file: 'contact.html' },
+  { routes: ['/privacy', '/privacy.html'], file: 'privacy.html' },
+];
+
+function computeAssetHashes(publicDir) {
+  const hashes = {};
+  for (const asset of VERSIONED_ASSETS) {
+    const fullPath = path.join(publicDir, asset);
+    if (fs.existsSync(fullPath)) {
+      hashes[asset] = crypto.createHash('sha256').update(fs.readFileSync(fullPath)).digest('hex').slice(0, 8);
+    }
+  }
+  return hashes;
+}
+
+function injectAssetVersions(html, assetHashes) {
+  let result = html;
+  for (const [asset, hash] of Object.entries(assetHashes)) {
+    const escaped = asset.replace(/\./g, '\\.');
+    const pattern = new RegExp(`\\b(href|src)="\\/?${escaped}"`, 'g');
+    result = result.replace(pattern, `$1="/${asset}?v=${hash}"`);
+  }
+  return result;
+}
 
 function signValue(val, secret) {
   const sig = crypto.createHmac('sha256', secret).update(String(val)).digest('base64url');
@@ -71,13 +100,46 @@ function createApp(overrides = {}) {
   const app = express();
   app.use(express.json({ limit: '256kb' }));
   app.use(cookieParser());
-  app.use(express.static(path.join(__dirname, 'public')));
 
-  // Clean URLs alongside .html paths
-  app.get('/services', (req, res) => res.sendFile(path.join(__dirname, 'public', 'services.html')));
-  app.get('/about', (req, res) => res.sendFile(path.join(__dirname, 'public', 'about.html')));
-  app.get('/contact', (req, res) => res.sendFile(path.join(__dirname, 'public', 'contact.html')));
-  app.get('/privacy', (req, res) => res.sendFile(path.join(__dirname, 'public', 'privacy.html')));
+  const publicDir = path.join(__dirname, 'public');
+  const assetHashes = computeAssetHashes(publicDir);
+
+  for (const { routes, file } of HTML_PAGES) {
+    const rawHtml = fs.readFileSync(path.join(publicDir, file), 'utf8');
+    const html = injectAssetVersions(rawHtml, assetHashes);
+    for (const route of routes) {
+      app.get(route, (req, res) => {
+        res.set('Cache-Control', 'no-cache, must-revalidate');
+        res.type('html').send(html);
+      });
+    }
+  }
+
+  app.use((req, res, next) => {
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      const name = req.path.replace(/^\/+/, '');
+      if (Object.prototype.hasOwnProperty.call(assetHashes, name)) {
+        if (req.query.v === assetHashes[name]) {
+          res.set('Cache-Control', 'public, max-age=31536000, immutable');
+        } else {
+          res.set('Cache-Control', 'no-cache, must-revalidate');
+        }
+      }
+    }
+    next();
+  });
+
+  app.use(
+    express.static(publicDir, {
+      index: false,
+      cacheControl: false,
+      setHeaders(res) {
+        if (!res.getHeader('Cache-Control')) {
+          res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+        }
+      },
+    })
+  );
 
   async function chatFetch(urlPath, options = {}) {
     const res = await fetch(`${cfg.chatBaseUrl}${urlPath}`, {

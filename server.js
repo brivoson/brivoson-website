@@ -11,12 +11,13 @@ const config = require('./config');
 const MAX_CHAT_LEN = 1500;
 const CONV_COOKIE = 'bv_chat_conv';
 const VERSIONED_ASSETS = ['styles.css', 'script.js', 'favicon.svg'];
-const HTML_PAGES = [
-  { routes: ['/', '/index.html'], file: 'index.html' },
-  { routes: ['/services', '/services.html'], file: 'services.html' },
-  { routes: ['/about', '/about.html'], file: 'about.html' },
-  { routes: ['/contact', '/contact.html'], file: 'contact.html' },
-  { routes: ['/privacy', '/privacy.html'], file: 'privacy.html' },
+// Single source of truth for pages: clean route -> template in views/ (not publicly served).
+const PAGES = [
+  { route: '/', file: 'index.html' },
+  { route: '/services', file: 'services.html' },
+  { route: '/about', file: 'about.html' },
+  { route: '/contact', file: 'contact.html' },
+  { route: '/privacy', file: 'privacy.html' },
 ];
 
 function computeAssetHashes(publicDir) {
@@ -132,15 +133,20 @@ function createApp(overrides = {}) {
   const publicDir = path.join(__dirname, 'public');
   const assetHashes = computeAssetHashes(publicDir);
 
-  for (const { routes, file } of HTML_PAGES) {
-    const rawHtml = fs.readFileSync(path.join(publicDir, file), 'utf8');
+  const viewsDir = path.join(__dirname, 'views');
+  for (const { route, file } of PAGES) {
+    const rawHtml = fs.readFileSync(path.join(viewsDir, file), 'utf8');
     const html = injectAssetVersions(rawHtml, assetHashes);
-    for (const route of routes) {
-      app.get(route, (req, res) => {
-        res.set('Cache-Control', 'no-cache, must-revalidate');
-        res.type('html').send(html);
-      });
-    }
+    app.get(route, (req, res) => {
+      res.set('Cache-Control', 'no-cache, must-revalidate');
+      res.type('html').send(html);
+    });
+    // Legacy .html URLs permanently redirect to the clean route (query string preserved).
+    const legacyPath = route === '/' ? '/index.html' : route + '.html';
+    app.get(legacyPath, (req, res) => {
+      const qs = req.originalUrl.includes('?') ? req.originalUrl.slice(req.originalUrl.indexOf('?')) : '';
+      res.redirect(301, route + qs);
+    });
   }
 
   app.use((req, res, next) => {

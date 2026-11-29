@@ -10,7 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="shortcut icon" href="/favicon.svg" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="/styles.css" />
   <script>
     (function () {
       if (navigator.globalPrivacyControl || navigator.doNotTrack === '1' || window.doNotTrack === '1') return;
@@ -30,22 +30,22 @@
 <body>
   <header class="navbar">
     <div class="container navbar__inner">
-      <a href="index.html" class="brand">
+      <a href="/" class="brand">
         <img src="/favicon.svg" alt="" class="brand__logo" width="36" height="36" aria-hidden="true" />
         <span>Brivoson</span>
       </a>
 
       <nav aria-label="Primary navigation">
         <ul class="nav-links">
-          <li><a href="index.html">Home</a></li>
-          <li><a href="services.html">Services</a></li>
-          <li><a href="about.html">About</a></li>
-          <li><a href="contact.html" class="active">Contact</a></li>
+          <li><a href="/">Home</a></li>
+          <li><a href="/services">Services</a></li>
+          <li><a href="/about">About</a></li>
+          <li><a href="/contact" class="active">Contact</a></li>
         </ul>
       </nav>
 
       <div class="nav-actions">
-        <a href="contact.html#book" class="btn btn-primary btn-sm">Book Free Audit</a>
+        <a href="/contact#book" class="btn btn-primary btn-sm">Book Free Audit</a>
         <button type="button" class="nav-toggle" aria-label="Toggle navigation menu" aria-expanded="false">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
             <line x1="3" y1="6" x2="21" y2="6" />
@@ -189,11 +189,11 @@
         <div>
           <h4>Navigation</h4>
           <ul>
-            <li><a href="index.html">Home</a></li>
-            <li><a href="services.html">Services &amp; Pricing</a></li>
-            <li><a href="about.html">About</a></li>
-            <li><a href="contact.html">Book Free Audit</a></li>
-            <li><a href="privacy.html">Privacy Policy</a></li>
+            <li><a href="/">Home</a></li>
+            <li><a href="/services">Services &amp; Pricing</a></li>
+            <li><a href="/about">About</a></li>
+            <li><a href="/contact">Book Free Audit</a></li>
+            <li><a href="/privacy">Privacy Policy</a></li>
           </ul>
         </div>
         <div>
@@ -213,6 +213,6 @@
     </div>
   </footer>
 
-  <script src="script.js" defer></script>
+  <script src="/script.js" defer></script>
 </body>
 </html>

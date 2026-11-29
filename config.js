@@ -7,6 +7,10 @@ module.exports = {
   chatBotToken: (process.env.CHAT_BOT_TOKEN || '').trim(),
   cookieSecret: process.env.COOKIE_SECRET || crypto.randomBytes(32).toString('hex'),
   ownerEmail: process.env.OWNER_EMAIL || 'phil@brivoson.com',
+  discord: {
+    botToken: (process.env.DISCORD_BOT_TOKEN || '').trim(),
+    channelId: (process.env.DISCORD_CHANNEL_ID || '').trim(),
+  },
   smtp: {
     host: process.env.SMTP_HOST || '',
     port: Number(process.env.SMTP_PORT) || 587,

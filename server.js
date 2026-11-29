@@ -40,6 +40,34 @@ function injectAssetVersions(html, assetHashes) {
   return result;
 }
 
+function truncateText(value, maxLen) {
+  const str = String(value || '').trim();
+  if (str.length <= maxLen) return str;
+  return `${str.slice(0, maxLen - 1)}…`;
+}
+
+async function sendDiscordEmbed(cfg, embed, fetchFn = fetch) {
+  const botToken = cfg.discord?.botToken;
+  const channelId = cfg.discord?.channelId;
+  if (!botToken || !channelId) return;
+  try {
+    const res = await fetchFn(`https://discord.com/api/v10/channels/${encodeURIComponent(channelId)}/messages`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bot ${botToken}`,
+      },
+      body: JSON.stringify({ embeds: [embed] }),
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      console.error('[brivoson] Discord notification failed:', res.status, errText);
+    }
+  } catch (err) {
+    console.error('[brivoson] Discord notification failed:', err.message || err);
+  }
+}
+
 function signValue(val, secret) {
   const sig = crypto.createHmac('sha256', secret).update(String(val)).digest('base64url');
   return `${val}.${sig}`;
@@ -141,8 +169,10 @@ function createApp(overrides = {}) {
     })
   );
 
+  const fetchFn = cfg.fetchImpl || fetch;
+
   async function chatFetch(urlPath, options = {}) {
-    const res = await fetch(`${cfg.chatBaseUrl}${urlPath}`, {
+    const res = await fetchFn(`${cfg.chatBaseUrl}${urlPath}`, {
       ...options,
       headers: {
         'Content-Type': 'application/json',
@@ -191,11 +221,12 @@ function createApp(overrides = {}) {
     }
 
     let convId = verifySignedValue(req.cookies?.[CONV_COOKIE], cfg.cookieSecret);
+    let startedNewChat = false;
     try {
       if (!convId) {
         const conv = await chatFetch('/api/external/conversation', { method: 'POST' });
         convId = conv.publicId || String(conv.id);
-        setConvCookie(res, convId);
+        startedNewChat = true;
       }
 
       let data;
@@ -208,7 +239,7 @@ function createApp(overrides = {}) {
         if (err.status === 404) {
           const conv = await chatFetch('/api/external/conversation', { method: 'POST' });
           convId = conv.publicId || String(conv.id);
-          setConvCookie(res, convId);
+          startedNewChat = true;
           data = await chatFetch('/api/external/messages', {
             method: 'POST',
             body: JSON.stringify({ conversationId: convId, content }),
@@ -218,9 +249,37 @@ function createApp(overrides = {}) {
         }
       }
 
+      if (startedNewChat) {
+        setConvCookie(res, convId);
+      }
+
       const assistantMsgs = (data.messages || []).filter((m) => m.role === 'assistant');
-      const reply = assistantMsgs.map((m) => m.content).filter(Boolean).join('\n\n');
-      res.json({ reply: reply || 'Thanks! How else can I help?' });
+      const reply = assistantMsgs.map((m) => m.content).filter(Boolean).join('\n\n') || 'Thanks! How else can I help?';
+
+      if (startedNewChat) {
+        const referer = req.get('referer');
+        const fields = [
+          { name: "Visitor's First Message", value: truncateText(content, 1024), inline: false },
+          { name: 'Bot Reply', value: truncateText(reply, 1024), inline: false },
+        ];
+        if (referer) {
+          fields.push({ name: 'Page', value: truncateText(referer, 1024), inline: false });
+        }
+        void sendDiscordEmbed(
+          cfg,
+          {
+            title: 'New Website Chat Started',
+            description: 'A visitor started a chat on brivoson.com. View full thread in [Chat Hub](https://chat.brivoson.com).',
+            color: 0x10b981,
+            fields,
+            footer: { text: `Session: ${convId} • brivoson.com chat` },
+            timestamp: new Date().toISOString(),
+          },
+          fetchFn
+        );
+      }
+
+      res.json({ reply });
     } catch (err) {
       const status = err.status === 429 ? 429 : 502;
       res.status(status).json({ error: err.message || 'Unable to reach assistant right now.' });
@@ -272,6 +331,28 @@ function createApp(overrides = {}) {
       console.error('[brivoson] failed to persist inquiry:', err);
       return res.status(500).json({ error: 'Unable to save request right now. Please email phil@brivoson.com.' });
     }
+
+    const contactFields = [
+      { name: 'Name', value: truncateText(name, 1024), inline: true },
+      business ? { name: 'Business', value: truncateText(business, 1024), inline: true } : null,
+      { name: 'Email', value: truncateText(email, 1024), inline: true },
+      phone ? { name: 'Phone', value: truncateText(phone, 1024), inline: true } : null,
+      industry ? { name: 'Industry', value: truncateText(industry, 1024), inline: false } : null,
+      interest ? { name: 'Interest', value: truncateText(interest, 1024), inline: false } : null,
+      { name: 'Message', value: truncateText(message, 1024), inline: false },
+    ].filter(Boolean);
+
+    void sendDiscordEmbed(
+      cfg,
+      {
+        title: truncateText(`New Audit Request — ${business || name}`, 256),
+        color: 0x2563eb,
+        fields: contactFields,
+        footer: { text: `Ref: ${id} • brivoson.com/contact` },
+        timestamp: record.created_at,
+      },
+      fetchFn
+    );
 
     if (mailer && cfg.ownerEmail) {
       const text = [

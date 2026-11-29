@@ -193,7 +193,7 @@ function initChatWidget() {
     </div>
     <div class="chat-quick">
       <button type="button" class="chat-chip" data-prompt="What do packages cost?">Pricing</button>
-      <button type="button" class="chat-chip" data-prompt="How does the AI receptionist work?">AI Receptionist</button>
+      <button type="button" class="chat-chip" data-prompt="How does the AI chat assistant work?">AI Assistant</button>
       <button type="button" class="chat-chip" data-prompt="Show me a DFW trade example">DFW Example</button>
       <button type="button" class="chat-chip" data-prompt="How do I book an audit?">Book Audit</button>
     </div>
@@ -263,20 +263,24 @@ function initChatWidget() {
 
       const data = await res.json().catch(() => ({}));
       if (res.status === 429) {
-        pendingBubble.textContent = data.error || 'Please wait a moment before sending another message.';
+        setMessageContent(pendingBubble, 'bot', data.error || 'Please wait a moment before sending another message.');
         return;
       }
       if (res.status === 503 && data.error === 'chat_unconfigured') {
-        pendingBubble.textContent = getDemoReply(text);
+        setMessageContent(pendingBubble, 'bot', getDemoReply(text));
         return;
       }
       if (!res.ok || !data.reply) {
-        pendingBubble.textContent = data.error || 'Sorry, I ran into an issue replying right now. Please try again or email phil@brivoson.com.';
+        setMessageContent(
+          pendingBubble,
+          'bot',
+          data.error || 'Sorry, I ran into an issue replying right now. Please try again or email phil@brivoson.com.'
+        );
         return;
       }
-      pendingBubble.textContent = data.reply;
+      setMessageContent(pendingBubble, 'bot', data.reply);
     } catch (_err) {
-      pendingBubble.textContent = getDemoReply(text);
+      setMessageContent(pendingBubble, 'bot', getDemoReply(text));
     } finally {
       sending = false;
       if (messagesEl) messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -287,29 +291,177 @@ function initChatWidget() {
     if (!messagesEl) return null;
     const bubble = document.createElement('div');
     bubble.className = `chat-msg chat-msg--${role}`;
-    bubble.textContent = text;
+    setMessageContent(bubble, role, text);
     messagesEl.appendChild(bubble);
     messagesEl.scrollTop = messagesEl.scrollHeight;
     return bubble;
   }
 }
 
+function setMessageContent(el, role, text) {
+  if (!el) return;
+  if (role === 'bot') {
+    el.innerHTML = renderChatMarkdown(text);
+  } else {
+    el.textContent = text;
+  }
+}
+
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function isSafeUrl(url) {
+  return /^(https?:\/\/|mailto:|\/(?!\/)|#)/i.test(url);
+}
+
+function renderInlineMarkdown(escapedText) {
+  const placeholders = [];
+  const stash = (html) => {
+    const token = `\x00MD${placeholders.length}\x00`;
+    placeholders.push(html);
+    return token;
+  };
+
+  let out = escapedText.replace(/`([^`\n]+)`/g, (_m, code) => stash(`<code>${code}</code>`));
+
+  out = out.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (match, label, rawUrl) => {
+    const url = rawUrl.replace(/&amp;/g, '&');
+    if (!isSafeUrl(url)) return match;
+    const isExternal = /^https?:\/\//i.test(url);
+    const attrs = isExternal ? ' target="_blank" rel="noopener noreferrer"' : '';
+    return stash(`<a href="${escapeHtml(url)}"${attrs}>${formatEmphasis(label)}</a>`);
+  });
+
+  out = out.replace(/(^|[\s(])(https?:\/\/[^\s<]+[^<.,:;"')\]\s])/g, (_m, lead, rawUrl) => {
+    const url = rawUrl.replace(/&amp;/g, '&');
+    return `${lead}${stash(`<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${rawUrl}</a>`)}`;
+  });
+
+  out = out.replace(/(^|[\s(])([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})(?=[\s).,!?:;]|$)/g, (_m, lead, email) => {
+    return `${lead}${stash(`<a href="mailto:${email}">${email}</a>`)}`;
+  });
+
+  out = out.replace(/(^|[\s(])(\/(?:services|about|contact)(?:#[a-zA-Z0-9_-]+)?)(?=[\s).,!?:;]|$)/g, (_m, lead, route) => {
+    return `${lead}${stash(`<a href="${route}">${route}</a>`)}`;
+  });
+
+  out = formatEmphasis(out);
+
+  return out.replace(/\x00MD(\d+)\x00/g, (_m, idx) => placeholders[Number(idx)] || '');
+}
+
+function formatEmphasis(text) {
+  return text
+    .replace(/\*\*(\S(?:[^*\n]*?\S)?)\*\*/g, '<strong>$1</strong>')
+    .replace(/__(\S(?:[^_\n]*?\S)?)__/g, '<strong>$1</strong>')
+    .replace(/(^|[^*])\*(\S(?:[^*\n]*?\S)?)\*(?!\*)/g, '$1<em>$2</em>')
+    .replace(/(^|[\s(])_(\S(?:[^_\n]*?\S)?)_(?=[\s).,!?:;]|$)/g, '$1<em>$2</em>');
+}
+
+function renderChatMarkdown(raw) {
+  const normalized = String(raw ?? '').replace(/\r\n?/g, '\n').trim();
+  if (!normalized) return '';
+
+  const codeBlocks = [];
+  const withCodePlaceholders = normalized.replace(/```[^\n]*\n([\s\S]*?)```/g, (_m, code) => {
+    const token = `\x00CB${codeBlocks.length}\x00`;
+    codeBlocks.push(`<pre><code>${escapeHtml(code.replace(/\n$/, ''))}</code></pre>`);
+    return `\n${token}\n`;
+  });
+
+  const lines = withCodePlaceholders.split('\n');
+  const blocks = [];
+  let paragraphLines = [];
+  let listType = null;
+  let listItems = [];
+
+  const flushParagraph = () => {
+    if (paragraphLines.length === 0) return;
+    blocks.push(`<p>${paragraphLines.map((line) => renderInlineMarkdown(escapeHtml(line))).join('<br>')}</p>`);
+    paragraphLines = [];
+  };
+
+  const flushList = () => {
+    if (!listType || listItems.length === 0) return;
+    blocks.push(`<${listType}>${listItems.map((item) => `<li>${renderInlineMarkdown(escapeHtml(item))}</li>`).join('')}</${listType}>`);
+    listType = null;
+    listItems = [];
+  };
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      flushParagraph();
+      flushList();
+      continue;
+    }
+
+    const cbMatch = trimmed.match(/^\x00CB(\d+)\x00$/);
+    if (cbMatch) {
+      flushParagraph();
+      flushList();
+      blocks.push(codeBlocks[Number(cbMatch[1])] || '');
+      continue;
+    }
+
+    const headingMatch = trimmed.match(/^#{1,4}\s+(.+)$/);
+    if (headingMatch) {
+      flushParagraph();
+      flushList();
+      blocks.push(`<p class="chat-md-heading"><strong>${renderInlineMarkdown(escapeHtml(headingMatch[1]))}</strong></p>`);
+      continue;
+    }
+
+    const ulMatch = line.match(/^\s*[-*•]\s+(.+)$/);
+    if (ulMatch) {
+      flushParagraph();
+      if (listType && listType !== 'ul') flushList();
+      listType = 'ul';
+      listItems.push(ulMatch[1]);
+      continue;
+    }
+
+    const olMatch = line.match(/^\s*\d+\.\s+(.+)$/);
+    if (olMatch) {
+      flushParagraph();
+      if (listType && listType !== 'ol') flushList();
+      listType = 'ol';
+      listItems.push(olMatch[1]);
+      continue;
+    }
+
+    flushList();
+    paragraphLines.push(trimmed);
+  }
+
+  flushParagraph();
+  flushList();
+
+  return blocks.join('');
+}
+
 function getDemoReply(input) {
   const q = input.toLowerCase();
   if (q.includes('cost') || q.includes('price') || q.includes('pricing') || q.includes('much')) {
-    return 'Packages start at $1,500 for a Smart Lead & Booking System, $2,000 for a 24/7 AI Receptionist & Quote Assistant, and $2,500+ for Custom AI Workflow Automation. Optional monthly hosting & care starts at $150/mo.';
+    return 'Packages start at **$850** for a Custom Website & Smart Lead Intake (+ $49/mo optional hosting), **$1,150** for an AI Chat & Quote Assistant ($495 add-on for existing sites, + $79/mo optional hosting & AI upkeep), and **$1,400+** for Custom AI Workflow Automation.';
   }
   if (q.includes('receptionist') || q.includes('chat') || q.includes('ai') || q.includes('bot')) {
-    return 'Your AI assistant is trained strictly on your services, DFW service area, and rules. It answers customer FAQs 24/7, collects job details, and sends structured leads straight to your phone or email—without guessing prices.';
+    return 'Your AI chat assistant is trained strictly on your services, DFW service area, and rules. It answers customer FAQs after hours, collects job details, and sends structured leads straight to your inbox—without guessing prices.';
   }
   if (q.includes('example') || q.includes('salas') || q.includes('mechanic') || q.includes('trade') || q.includes('demo')) {
     return 'Example: For Salas Mobile Mechanic LLC (Midlothian, TX), Brivoson built a fast site with service-request intake, instant owner alerts, live customer status links, and an admin portal—so leads are captured even while under a hood.';
   }
   if (q.includes('book') || q.includes('audit') || q.includes('contact') || q.includes('call') || q.includes('schedule')) {
-    return 'You can request a free 15-minute AI audit on the Contact page (/contact#book) or email phil@brivoson.com directly. Consultations are available weekday evenings and weekends across DFW.';
+    return 'You can request a free 15-minute AI audit on the Contact page (/contact#book) or email phil@brivoson.com directly. Consultations and best-effort support are handled on weekday evenings and weekends across DFW.';
   }
   if (q.includes('time') || q.includes('long') || q.includes('week')) {
-    return 'Most Lead & Booking systems and AI Receptionist builds launch in about 2 weeks with fixed pricing and zero agency bloat.';
+    return 'Most Custom Website & Smart Lead Intake sites and AI Chat Assistant builds launch in about 2 weeks with fixed pricing and zero agency bloat.';
   }
-  return 'Great question! Brivoson helps DFW businesses capture more leads and eliminate repetitive admin with fixed-scope web & AI systems. Visit Services for pricing or click Book Free Audit on the Contact page to talk through your workflow with Phil.';
+  return 'Great question! Brivoson helps DFW businesses capture more leads and eliminate repetitive admin with fixed-scope web & AI systems. Visit /services for pricing or click Book Free Audit on /contact#book to talk through your workflow with Phil.';
 }

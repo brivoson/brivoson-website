@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Brivoson logo">
+  <defs>
+    <linearGradient id="briv-bg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0b1220" />
+      <stop offset="55%" stop-color="#142952" />
+      <stop offset="100%" stop-color="#2563eb" />
+    </linearGradient>
+    <linearGradient id="briv-spark" x1="42" y1="11" x2="54" y2="23" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#f59e0b" />
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded app badge -->
+  <rect width="64" height="64" rx="15" fill="url(#briv-bg)" />
+  <rect x="1.25" y="1.25" width="61.5" height="61.5" rx="13.75" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="1.5" />
+
+  <!-- Architectural geometric B monogram -->
+  <!-- Left vertical rail -->
+  <rect x="16" y="15" width="7.5" height="34" rx="3.75" fill="#ffffff" />
+
+  <!-- Upper module (open right-top for spark balance) -->
+  <path
+    d="M27 15h10.5c5.25 0 9.25 3.6 9.25 8.25 0 4.65-4 8.25-9.25 8.25H27v-6.25h10c1.9 0 3.25-0.85 3.25-2 0-1.15-1.35-2-3.25-2H27V15z"
+    fill="#ffffff"
+  />
+
+  <!-- Lower module (slightly wider for grounded balance) -->
+  <path
+    d="M27 32.5h12.25c5.65 0 9.75 3.65 9.75 8.25 0 4.6-4.1 8.25-9.75 8.25H27v-6.25h11.75c2.1 0 3.5-0.85 3.5-2 0-1.15-1.4-2-3.5-2H27v-6.25z"
+    fill="#ffffff"
+  />
+
+  <!-- Warm amber AI spark accent -->
+  <path
+    d="M50.5 8.5 L52 12.7 L56.2 14.2 L52 15.7 L50.5 19.9 L49 15.7 L44.8 14.2 L49 12.7 Z"
+    fill="url(#briv-spark)"
+  />
+</svg>

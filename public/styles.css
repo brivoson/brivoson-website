@@ -191,16 +191,24 @@ textarea:focus-visible {
   color: var(--navy-900);
 }
 
-.brand__mark {
+.brand__mark,
+.brand__logo {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 36px;
   height: 36px;
   border-radius: 9px;
+  flex-shrink: 0;
+}
+
+.brand__mark {
   background: linear-gradient(135deg, var(--navy-900) 0%, var(--primary) 100%);
   color: #ffffff;
-  flex-shrink: 0;
+}
+
+.brand__logo {
+  display: block;
 }
 
 .nav-links {
@@ -1307,7 +1315,8 @@ textarea:focus-visible {
     gap: 8px;
   }
 
-  .brand__mark {
+  .brand__mark,
+  .brand__logo {
     width: 32px;
     height: 32px;
     border-radius: 8px;

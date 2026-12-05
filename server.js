@@ -18,6 +18,7 @@ const PAGES = [
   { route: '/about', file: 'about.html' },
   { route: '/contact', file: 'contact.html' },
   { route: '/privacy', file: 'privacy.html' },
+  { route: '/data-deletion', file: 'data-deletion.html' },
 ];
 
 function computeAssetHashes(publicDir) {

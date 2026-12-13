@@ -164,7 +164,7 @@ function renderStatus(container, kind, text, options = {}) {
 
 function initChatWidget() {
   const DEFAULT_GREETING =
-    'Hi! I’m the Brivoson AI Assistant. Ask about our $100 starter websites, $30/mo hosting plan (with 2 free edits), or add-ons like inquiry forms, customer tracking, and AI chat.';
+    'Hi! I’m the Brivoson AI Assistant. Ask about our limited $100 DFW Launch Promo website (reg. $1,000), custom business sites, photo-quote portals, AI chat, local visibility, or spreadsheet-replacement software.';
 
   const fab = document.createElement('button');
   fab.type = 'button';
@@ -192,10 +192,10 @@ function initChatWidget() {
       <div class="chat-msg chat-msg--bot">${DEFAULT_GREETING}</div>
     </div>
     <div class="chat-quick">
-      <button type="button" class="chat-chip" data-prompt="How does the $100 website + $30/mo plan work?">$100 Website</button>
-      <button type="button" class="chat-chip" data-prompt="What custom add-ons do you offer?">Custom Add-Ons</button>
+      <button type="button" class="chat-chip" data-prompt="How does the $100 DFW Launch Promo website work?">$100 Launch Promo</button>
+      <button type="button" class="chat-chip" data-prompt="What services and add-ons do you offer?">Services &amp; Pricing</button>
       <button type="button" class="chat-chip" data-prompt="How do you compare to DFW agencies & SaaS?">Compare Pricing</button>
-      <button type="button" class="chat-chip" data-prompt="How do I get started?">Get Started</button>
+      <button type="button" class="chat-chip" data-prompt="How do I get started or book a call?">Get Started</button>
     </div>
     <form class="chat-drawer__form" id="chat-widget-form">
       <input type="text" id="chat-widget-input" placeholder="Ask a question..." maxlength="1500" autocomplete="off" />
@@ -448,23 +448,23 @@ function renderChatMarkdown(raw) {
 
 function getDemoReply(input) {
   const q = input.toLowerCase();
-  if (q.includes('compare') || q.includes('agency') || q.includes('saas') || q.includes('podium') || q.includes('thryv')) {
-    return 'Unlike DFW agencies charging **$2,500–$10,000+** or SaaS platforms charging **$150–$599/mo** with per-seat fees and leased sites, Brivoson starts at **$100** (+ **$30/mo** w/ 2 free alterations), prices custom upgrades transparently (**$150–$4,000**), and gives you **100% of your source code** on every build.';
+  if (q.includes('compare') || q.includes('agency') || q.includes('saas') || q.includes('podium') || q.includes('thryv') || q.includes('birdeye')) {
+    return 'Over 2 years, SaaS platforms like Podium/Birdeye cost **$14,376** ($599/mo) and typical DFW agencies cost **$9,800+**—often with 12-month contracts and locked sites. Brivoson saves **40%–50% over 2 years**, charges **$0 per-seat fees**, and gives you **100% of your source code** on every build.';
   }
-  if (q.includes('add-on') || q.includes('addon') || q.includes('custom') || q.includes('upgrade') || q.includes('feature')) {
-    return 'Popular modular add-ons include **Photo Quote Intake + Customer Tracking ($495–$750)**, **Bilingual EN/ES Pages & Scoped AI Chat ($295–$495)**, **Ballpark Price Estimators ($350–$600)**, **Post-Job Review Funnels ($395–$595)**, **DFW City Page Packs ($150–$250)**, and **Spreadsheet-Replacement Portals ($1,500–$4,000)**—all with full source code.';
+  if (q.includes('add-on') || q.includes('addon') || q.includes('custom') || q.includes('upgrade') || q.includes('service') || q.includes('menu')) {
+    return 'Our full menu includes: **Photo-Upload Quote Intake + Tracking ($2,800–$4,800)**, **Scoped AI Website Assistant ($1,800–$3,500)**, **Bilingual EN/ES Upgrade ($900–$1,500)**, **Ballpark Price Estimator ($1,250–$2,200)**, **Post-Job Google Review Funnel ($1,200–$1,800)**, **DFW City SEO Pack ($750–$1,200)**, **Local Visibility Foundation / GBP ($850–$1,500)**, **Past-Customer Reactivation ($650–$1,200)**, **Google Ads / LSA Management ($600–$850 setup + $450–$600/mo)**, and **Custom Portals & Spreadsheet Replacements (starting at $6,500, optional $1,500 Blueprint credited 100%)**. See /services for details!';
   }
-  if (q.includes('100') || q.includes('cost') || q.includes('price') || q.includes('pricing') || q.includes('much') || q.includes('plan')) {
-    return 'A **Starter Static Website** is **$100 one-time** (+ **$30/mo** hosting & upkeep, which includes **2 free alterations per month** for text, photos, hours, or promos). You own your domain and receive **full source code** on every service, with month-to-month hosting you can cancel anytime.';
+  if (q.includes('100') || q.includes('promo') || q.includes('cost') || q.includes('price') || q.includes('pricing') || q.includes('care') || q.includes('plan')) {
+    return 'We reserve **3 DFW Launch Promo spots/month** for a clean 1-page starter website at **$100** (regularly **$1,000**) + **$75/mo Starter Care** (SSL hosting, backups, 1 quick edit/mo, cancel anytime). Full 5–8 page custom business websites are **$2,000–$3,800**, and monthly care tiers are **$75/mo Starter**, **$175/mo Growth**, and **$350+/mo Custom App / AI Support**. Full source code is always included.';
   }
   if (q.includes('receptionist') || q.includes('chat') || q.includes('ai') || q.includes('bot')) {
-    return 'Our optional AI website chat widget (**$295–$495**) supports English & Spanish and is scoped strictly to your approved services, DFW service area, and policies—it answers visitor FAQs after hours, collects structured job details, and hands pricing quotes directly to you.';
+    return 'Our **Scoped AI Website Assistant ($1,800–$3,500 + $75–$150/mo API & tuning)** is trained strictly on your approved services, hours, and DFW zip codes with hard guardrails so it never invents quotes. It captures after-hours leads in English or Spanish and routes structured details straight to you.';
   }
   if (q.includes('example') || q.includes('salas') || q.includes('mechanic') || q.includes('trade') || q.includes('demo')) {
-    return 'Example: For Salas Mobile Mechanic LLC (Midlothian, TX), Brivoson built a fast website with structured service-request intake, instant owner alerts, live customer status-tracking links, and a private admin portal.';
+    return 'Example: For **Salas Mobile Mechanic LLC** (Midlothian, TX), Brivoson built a fast website with structured vehicle intake, instant owner alerts, live customer status-tracking links, and a private admin portal.';
   }
   if (q.includes('start') || q.includes('book') || q.includes('audit') || q.includes('contact') || q.includes('call') || q.includes('schedule')) {
-    return 'Head to /contact#book to start your $100 website or book a free 15-minute call, or email phil@brivoson.com directly. Consultations and best-effort support are handled on weekday evenings and weekends across DFW.';
+    return 'Head to /contact#book to claim one of our 3 monthly $100 DFW Launch Promo spots or book a free 15-minute call, or email phil@brivoson.com directly. Consultations and best-effort support run on weekday evenings and weekends (Central Time).';
   }
-  return 'Great question! Brivoson builds **$100 custom-URL static websites** (+ $30/mo hosting with 2 free monthly alterations) plus modular DFW custom tools—photo quote intake, customer tracking, bilingual AI chat, price estimators, and spreadsheet-replacement portals—always with **full source code** included. Visit /services#addons to browse the menu!';
+  return 'Great question! Brivoson offers a limited **$100 DFW Launch Promo** 1-page website (reg. $1,000 + $75/mo care), full custom business sites (**$2,000–$3,800**), modular intake/AI/local visibility tools, and custom spreadsheet-replacement portals (**starting at $6,500**)—always with **100% source code ownership**. Visit /services to browse the full menu!';
 }

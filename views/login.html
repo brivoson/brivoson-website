@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign In | Brivoson</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/portal.css" />
+</head>
+<body>
+  <header class="portal-header">
+    <a href="/" class="portal-brand">
+      <img src="/favicon.svg" alt="" width="28" height="28" />
+      <span>Brivoson</span>
+    </a>
+    <nav class="portal-nav">
+      <a href="/" class="btn btn-sm">← Back to Website</a>
+    </nav>
+  </header>
+
+  <main class="auth-shell">
+    <div class="auth-card">
+      <div class="auth-tabs">
+        <button type="button" class="auth-tab active" id="tab-login">Sign In</button>
+        <button type="button" class="auth-tab" id="tab-register">Create Account</button>
+      </div>
+
+      <div id="invite-banner" class="banner banner-info hidden"></div>
+      <div id="auth-alert" class="banner hidden"></div>
+
+      <form id="login-form" autocomplete="on">
+        <h1 style="font-size:1.5rem;margin-bottom:6px;">Welcome back</h1>
+        <p class="muted" style="margin-top:0;margin-bottom:18px;">Sign in to access your Brivoson account and wikis.</p>
+        <div class="field">
+          <label for="login-username">Username or Email</label>
+          <input id="login-username" name="username" type="text" autocomplete="username" required />
+        </div>
+        <div class="field">
+          <label for="login-password">Password</label>
+          <input id="login-password" name="password" type="password" autocomplete="current-password" required />
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">Sign In</button>
+      </form>
+
+      <form id="register-form" class="hidden" autocomplete="on">
+        <h1 style="font-size:1.5rem;margin-bottom:6px;" id="register-heading">Create your account</h1>
+        <p class="muted" style="margin-top:0;margin-bottom:18px;" id="register-subtext">
+          Register for access to your Brivoson client portal and wikis.
+        </p>
+        <div class="field">
+          <label for="reg-username">Username</label>
+          <input id="reg-username" name="username" type="text" autocomplete="username" placeholder="e.g. salas-owner" required />
+        </div>
+        <div class="field">
+          <label for="reg-display-name">Full Name / Business (optional)</label>
+          <input id="reg-display-name" name="display_name" type="text" autocomplete="name" placeholder="e.g. Salas Mobile Mechanic" />
+        </div>
+        <div class="field">
+          <label for="reg-email">Email (optional)</label>
+          <input id="reg-email" name="email" type="email" autocomplete="email" placeholder="you@business.com" />
+        </div>
+        <div class="field">
+          <label for="reg-password">Password (8+ characters)</label>
+          <input id="reg-password" name="password" type="password" autocomplete="new-password" minlength="8" required />
+        </div>
+        <button type="submit" class="btn btn-primary" style="width:100%;">Create Account</button>
+      </form>
+    </div>
+  </main>
+
+  <script src="/portal-login.js"></script>
+</body>
+</html>

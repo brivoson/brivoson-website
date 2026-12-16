@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>My Account &amp; Wikis | Brivoson</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/portal.css" />
+</head>
+<body>
+  <header class="portal-header">
+    <a href="/" class="portal-brand">
+      <img src="/favicon.svg" alt="" width="28" height="28" />
+      <span>Brivoson</span>
+    </a>
+    <nav class="portal-nav">
+      <a href="/wiki" class="btn btn-sm">Wiki</a>
+      <a href="/account" class="btn btn-sm btn-primary">Account</a>
+      <button type="button" id="logout-btn" class="btn btn-sm">Log out</button>
+    </nav>
+  </header>
+
+  <main class="portal-container">
+    <div id="account-header" style="margin-bottom:22px;">
+      <h1 style="margin-bottom:4px;" id="welcome-heading">My Account</h1>
+      <p class="muted" id="whoami-line" style="margin:0;"></p>
+    </div>
+
+    <div id="global-msg" class="banner hidden"></div>
+
+    <!-- Customer / User Accessible Wikis -->
+    <section class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+        <h2 style="margin:0;">Your Wiki Spaces</h2>
+        <a href="/wiki" class="btn btn-sm">Open Wiki →</a>
+      </div>
+      <div id="my-spaces-grid" class="card-grid"></div>
+      <div id="my-pages-wrap" class="hidden" style="margin-top:20px;">
+        <h3 style="margin-bottom:10px;">Individually Assigned Pages</h3>
+        <div id="my-pages-list"></div>
+      </div>
+    </section>
+
+    <!-- Admin Panel: Invite Customer Link Generator -->
+    <section id="admin-invites-section" class="card hidden">
+      <h2>Invite a Customer (Registration Link)</h2>
+      <p class="muted" style="margin-top:0;">
+        Generate a single-use link to send to a customer. When they open it and create their account, they are activated automatically with the exact wiki spaces and pages you choose below.
+      </p>
+      <form id="invite-form">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;">
+          <div class="field">
+            <label for="inv-label">Customer / Business Name</label>
+            <input id="inv-label" type="text" placeholder="e.g. Salas Mobile Mechanic" />
+          </div>
+          <div class="field">
+            <label for="inv-username">Suggested Username (optional)</label>
+            <input id="inv-username" type="text" placeholder="e.g. salas" />
+          </div>
+          <div class="field">
+            <label for="inv-email">Customer Email (optional)</label>
+            <input id="inv-email" type="email" placeholder="owner@salas.com" />
+          </div>
+          <div class="field">
+            <label for="inv-role">Account Role</label>
+            <select id="inv-role">
+              <option value="customer" selected>Customer (scoped access)</option>
+              <option value="admin">Administrator (full access)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field">
+          <label>Grant Access to Wiki Spaces (all pages in group)</label>
+          <div id="inv-spaces-picker"></div>
+        </div>
+
+        <details style="margin-bottom:14px;">
+          <summary style="cursor:pointer;font-weight:600;font-size:0.9rem;color:var(--muted);">
+            + Optional: Grant Access to Individual Pages
+          </summary>
+          <div id="inv-pages-picker" style="margin-top:10px;"></div>
+        </details>
+
+        <button type="submit" class="btn btn-primary">Generate Invite Link</button>
+      </form>
+
+      <div id="invite-result" class="banner banner-ok hidden" style="margin-top:14px;"></div>
+
+      <h3 style="margin-top:24px;margin-bottom:10px;">Recent Invite Links</h3>
+      <div class="table-wrap">
+        <table class="data-table" id="invites-table">
+          <thead>
+            <tr><th>Label / Hint</th><th>Role</th><th>Assigned Access</th><th>Status</th><th></th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Admin Panel: Users & Permissions -->
+    <section id="admin-users-section" class="card hidden">
+      <h2>Users &amp; Wiki Permissions</h2>
+      <p class="muted" style="margin-top:0;">
+        Approve new accounts, promote administrators, or assign wiki spaces and individual pages with Read or Write access.
+      </p>
+      <div class="table-wrap">
+        <table class="data-table" id="users-table">
+          <thead>
+            <tr><th>User</th><th>Role</th><th>Status</th><th>Assigned Wikis / Pages</th><th></th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Change Password -->
+    <section class="card" style="max-width:520px;">
+      <h2>Change Password</h2>
+      <form id="pw-form">
+        <div class="field">
+          <label for="pw-current">Current Password</label>
+          <input id="pw-current" type="password" autocomplete="current-password" required />
+        </div>
+        <div class="field">
+          <label for="pw-new">New Password (8+ characters)</label>
+          <input id="pw-new" type="password" autocomplete="new-password" minlength="8" required />
+        </div>
+        <div class="field">
+          <label for="pw-confirm">Confirm New Password</label>
+          <input id="pw-confirm" type="password" autocomplete="new-password" minlength="8" required />
+        </div>
+        <button type="submit" class="btn btn-primary">Update Password</button>
+        <p id="pw-msg" class="muted" style="margin-top:10px;"></p>
+      </form>
+    </section>
+  </main>
+
+  <!-- Edit User Permissions Modal -->
+  <div id="perm-modal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <h2 style="margin:0;" id="perm-modal-title">Edit Wiki Access</h2>
+        <button type="button" class="btn btn-sm" id="perm-modal-close">✕</button>
+      </div>
+      <p class="muted" style="margin-top:0;">
+        Assign full wiki spaces (e.g. <code>/wiki/salas</code>) or individual pages with Read or Write access.
+      </p>
+      <form id="perm-form">
+        <h3 style="font-size:1rem;margin-bottom:8px;">Wiki Spaces</h3>
+        <div id="perm-spaces-picker" style="margin-bottom:16px;"></div>
+        <h3 style="font-size:1rem;margin-bottom:8px;">Individual Pages</h3>
+        <div id="perm-pages-picker" style="margin-bottom:16px;max-height:240px;overflow-y:auto;"></div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;">
+          <button type="button" class="btn" id="perm-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Permissions</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/portal-account.js"></script>
+</body>
+</html>

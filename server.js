@@ -7,10 +7,21 @@ const cookieParser = require('cookie-parser');
 const nodemailer = require('nodemailer');
 
 const config = require('./config');
+const { SESSION_COOKIE, sessionUser } = require('./lib/auth');
+const authRoutes = require('./routes/auth');
+const wikiRoutes = require('./routes/wiki');
 
 const MAX_CHAT_LEN = 1500;
 const CONV_COOKIE = 'bv_chat_conv';
-const VERSIONED_ASSETS = ['styles.css', 'script.js', 'favicon.svg'];
+const VERSIONED_ASSETS = [
+  'styles.css',
+  'script.js',
+  'favicon.svg',
+  'portal.css',
+  'portal-login.js',
+  'portal-account.js',
+  'portal-wiki.js',
+];
 // Single source of truth for pages: clean route -> template in views/ (not publicly served).
 const PAGES = [
   { route: '/', file: 'index.html' },
@@ -19,6 +30,7 @@ const PAGES = [
   { route: '/contact', file: 'contact.html' },
   { route: '/privacy', file: 'privacy.html' },
   { route: '/data-deletion', file: 'data-deletion.html' },
+  { route: '/login', file: 'login.html' },
 ];
 
 function computeAssetHashes(publicDir) {
@@ -128,7 +140,7 @@ function createApp(overrides = {}) {
   const contactLimiter = createRateLimiter({ windowMs: 60_000, max: 8 });
 
   const app = express();
-  app.use(express.json({ limit: '256kb' }));
+  app.use(express.json({ limit: '2mb' }));
   app.use(cookieParser());
 
   const publicDir = path.join(__dirname, 'public');
@@ -149,6 +161,32 @@ function createApp(overrides = {}) {
       res.redirect(301, route + qs);
     });
   }
+
+  // Protected portal & wiki routes (server-side auth check before serving HTML).
+  const accountHtml = injectAssetVersions(fs.readFileSync(path.join(viewsDir, 'account.html'), 'utf8'), assetHashes);
+  const wikiHtml = injectAssetVersions(fs.readFileSync(path.join(viewsDir, 'wiki.html'), 'utf8'), assetHashes);
+
+  app.get('/account', (req, res) => {
+    const user = sessionUser(req.cookies && req.cookies[SESSION_COOKIE]);
+    if (!user) return res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
+    res.set('Cache-Control', 'no-cache, must-revalidate');
+    res.type('html').send(accountHtml);
+  });
+
+  app.get(['/wiki', '/wiki/:space', '/wiki/:space/:page'], (req, res) => {
+    const user = sessionUser(req.cookies && req.cookies[SESSION_COOKIE]);
+    if (!user) return res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
+    // /wiki root directory is limited to administrators; customers go to /account to see their assigned wikis.
+    if (!req.params.space && user.role !== 'admin') {
+      return res.redirect(302, '/account');
+    }
+    res.set('Cache-Control', 'no-cache, must-revalidate');
+    res.type('html').send(wikiHtml);
+  });
+
+  // Auth & Wiki JSON APIs
+  app.use('/api/auth', authRoutes);
+  app.use('/api/wiki', wikiRoutes);
 
   app.use((req, res, next) => {
     if (req.method === 'GET' || req.method === 'HEAD') {

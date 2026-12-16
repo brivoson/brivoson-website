@@ -18,33 +18,63 @@ function esc(str) {
     .replace(/"/g, '&quot;');
 }
 
-// Lightweight XSS-safe Markdown renderer (HTML is escaped first).
+// Lightweight XSS-safe GFM Markdown renderer (HTML is escaped first).
 function renderMarkdown(md) {
   const src = String(md || '').replace(/\r\n/g, '\n');
   const codeBlocks = [];
-  let text = src.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_m, _lang, body) => {
+  const text = src.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_m, _lang, body) => {
     const idx = codeBlocks.length;
     codeBlocks.push(`<pre><code>${esc(body.replace(/\n$/, ''))}</code></pre>`);
     return `@@CODEBLOCK_${idx}@@`;
   });
 
   const inline = (line) => {
+    const tokens = [];
+    const stash = (html) => {
+      const idx = tokens.length;
+      tokens.push(html);
+      return `@@TOK_${idx}@@`;
+    };
+
     let s = esc(line);
-    s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+    // 1. Inline code (stash first so URLs/asterisks inside code are never touched)
+    s = s.replace(/`([^`]+)`/g, (_m, code) => stash(`<code>${code}</code>`));
+    // 2. Markdown links [label](url)
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)/g, (_m, label, href) =>
+      stash(`<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`)
+    );
+    // 3. Bare URLs
+    s = s.replace(/(https?:\/\/[^\s<)]+)/g, (_m, url) => {
+      const clean = url.replace(/[.,;:!?]+$/, '');
+      const trail = url.slice(clean.length);
+      return stash(`<a href="${clean}" target="_blank" rel="noopener noreferrer">${clean}</a>`) + trail;
+    });
+    // 4. Bold, italic, strikethrough
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>');
-    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)/g, '<a href="$2" rel="noopener noreferrer">$1</a>');
+    s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+    // 5. Restore stashed inline HTML
+    s = s.replace(/@@TOK_(\d+)@@/g, (_m, i) => tokens[Number(i)]);
     return s;
   };
 
+  const splitTableRow = (row) => {
+    let trimmed = row.trim();
+    if (trimmed.startsWith('|')) trimmed = trimmed.slice(1);
+    if (trimmed.endsWith('|')) trimmed = trimmed.slice(0, -1);
+    return trimmed.split('|').map((c) => c.trim());
+  };
+
+  const isTableSep = (line) => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
+
   const lines = text.split('\n');
   const out = [];
-  let inUl = false;
-  let inOl = false;
+  let listType = null; // 'ul' | 'ol' | 'task'
 
   const closeLists = () => {
-    if (inUl) { out.push('</ul>'); inUl = false; }
-    if (inOl) { out.push('</ol>'); inOl = false; }
+    if (listType === 'ul' || listType === 'task') out.push('</ul>');
+    else if (listType === 'ol') out.push('</ol>');
+    listType = null;
   };
 
   for (let i = 0; i < lines.length; i++) {
@@ -61,12 +91,34 @@ function renderMarkdown(md) {
       closeLists();
       continue;
     }
+    // GFM Table: header row + separator row
+    if (trimmed.includes('|') && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+      closeLists();
+      const headers = splitTableRow(trimmed);
+      let html = '<div class="table-wrap"><table><thead><tr>';
+      for (const h of headers) html += `<th>${inline(h)}</th>`;
+      html += '</tr></thead><tbody>';
+      i += 2; // skip header and separator
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+        const cells = splitTableRow(lines[i]);
+        html += '<tr>';
+        for (let c = 0; c < headers.length; c++) {
+          html += `<td>${inline(cells[c] || '')}</td>`;
+        }
+        html += '</tr>';
+        i++;
+      }
+      i--; // step back so outer loop increments cleanly
+      html += '</tbody></table></div>';
+      out.push(html);
+      continue;
+    }
     if (/^---+$/.test(trimmed)) {
       closeLists();
       out.push('<hr />');
       continue;
     }
-    const h = trimmed.match(/^(#{1,3})\s+(.+)$/);
+    const h = trimmed.match(/^(#{1,4})\s+(.+)$/);
     if (h) {
       closeLists();
       const lvl = h[1].length;
@@ -78,17 +130,37 @@ function renderMarkdown(md) {
       out.push(`<blockquote>${inline(trimmed.slice(2))}</blockquote>`);
       continue;
     }
+    // Task list item: - [ ] or - [x]
+    const task = trimmed.match(/^[-*]\s+\[([ xX])\]\s+(.+)$/);
+    if (task) {
+      if (listType !== 'task') {
+        closeLists();
+        out.push('<ul class="task-list">');
+        listType = 'task';
+      }
+      const checked = task[1].toLowerCase() === 'x';
+      out.push(
+        `<li class="task-item${checked ? ' done' : ''}"><span class="task-box" aria-hidden="true">${checked ? '✓' : ''}</span><span>${inline(task[2])}</span></li>`
+      );
+      continue;
+    }
     const ul = trimmed.match(/^[-*]\s+(.+)$/);
     if (ul) {
-      if (inOl) { out.push('</ol>'); inOl = false; }
-      if (!inUl) { out.push('<ul>'); inUl = true; }
+      if (listType !== 'ul') {
+        closeLists();
+        out.push('<ul>');
+        listType = 'ul';
+      }
       out.push(`<li>${inline(ul[1])}</li>`);
       continue;
     }
     const ol = trimmed.match(/^\d+\.\s+(.+)$/);
     if (ol) {
-      if (inUl) { out.push('</ul>'); inUl = false; }
-      if (!inOl) { out.push('<ol>'); inOl = true; }
+      if (listType !== 'ol') {
+        closeLists();
+        out.push('<ol>');
+        listType = 'ol';
+      }
       out.push(`<li>${inline(ol[1])}</li>`);
       continue;
     }

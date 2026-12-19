@@ -1790,7 +1790,7 @@ textarea:focus-visible {
 
   .chat-fab {
     right: 14px;
-    bottom: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
     padding: 0.65rem 0.95rem;
     font-size: 0.84rem;
     gap: 7px;
@@ -1799,7 +1799,7 @@ textarea:focus-visible {
   .chat-drawer {
     right: 12px;
     left: 12px;
-    bottom: 66px;
+    bottom: calc(66px + env(safe-area-inset-bottom, 0px));
     width: auto;
     max-height: min(72dvh, 480px);
     border-radius: var(--radius-md);

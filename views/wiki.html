@@ -17,12 +17,12 @@
         <img src="/favicon.svg" alt="" width="28" height="28" />
         <span>Brivoson Wiki</span>
       </a>
-      <select id="space-switcher" style="width:auto;min-width:180px;padding:6px 10px;font-size:0.88rem;" class="hidden"></select>
+      <select id="space-switcher" class="header-switcher hidden"></select>
       <button type="button" id="new-space-btn" class="btn btn-sm hidden">+ New Space</button>
     </div>
 
     <nav class="portal-nav">
-      <input id="wiki-search" type="search" placeholder="Search wiki…" style="width:200px;padding:6px 10px;font-size:0.88rem;" />
+      <input id="wiki-search" type="search" placeholder="Search wiki…" class="header-search" />
       <a href="/portal/admin" class="btn btn-sm">Portal Admin</a>
       <a href="/portal" class="btn btn-sm">Portal</a>
       <a href="/account" class="btn btn-sm">Account</a>
@@ -103,7 +103,7 @@
         </div>
 
         <form id="page-editor-form">
-          <div style="display:grid;grid-template-columns:2fr 1fr 110px;gap:12px;">
+          <div class="editor-meta-grid">
             <div class="field">
               <label for="ed-title">Page Title</label>
               <input id="ed-title" type="text" required />

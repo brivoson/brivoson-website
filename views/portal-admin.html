@@ -42,7 +42,7 @@
     <div id="admin-msg" class="banner hidden"></div>
 
     <!-- Projects List -->
-    <div id="projects-grid" class="card-grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr));">
+    <div id="projects-grid" class="admin-projects-grid">
       <div class="card"><span class="muted">Loading projects…</span></div>
     </div>
   </main>
@@ -55,7 +55,7 @@
         <button type="button" class="btn btn-sm" id="proj-modal-close">✕</button>
       </div>
       <form id="project-form">
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+        <div class="form-grid-2">
           <div class="field">
             <label for="pf-name">Project / Client Name</label>
             <input id="pf-name" type="text" placeholder="e.g. Salas Mobile Mechanic" required />
@@ -65,7 +65,7 @@
             <input id="pf-slug" type="text" placeholder="e.g. salas" required />
           </div>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+        <div class="form-grid-2">
           <div class="field">
             <label for="pf-domain">Live Domain</label>
             <input id="pf-domain" type="text" placeholder="e.g. salasmobilemechanic.com" />

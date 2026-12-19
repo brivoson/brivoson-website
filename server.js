@@ -186,8 +186,8 @@ function createApp(overrides = {}) {
   app.get(['/wiki', '/wiki/:space', '/wiki/:space/:page'], (req, res) => {
     const user = sessionUser(req.cookies && req.cookies[SESSION_COOKIE]);
     if (!user) return res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
-    // /wiki root directory is limited to administrators; customers go to /portal to see their assigned projects & wikis.
-    if (!req.params.space && user.role !== 'admin') {
+    // Standalone /wiki is internal and limited to administrators; clients use the Wiki tab inside /portal.
+    if (user.role !== 'admin') {
       return res.redirect(302, '/portal');
     }
     res.set('Cache-Control', 'no-cache, must-revalidate');

@@ -68,7 +68,7 @@ function seedClientSpaceTemplate(spaceSlug, spaceName, actor) {
   }
 }
 
-router.use(requireAuth);
+router.use(requireAuth, requireAdmin);
 
 // GET /api/wiki/spaces — spaces accessible to the logged-in user.
 router.get('/spaces', (req, res) => {

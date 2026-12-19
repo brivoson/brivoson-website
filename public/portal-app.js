@@ -7,6 +7,13 @@ let myAccess = { spaces: [], pages: [], projects: [] };
 let projects = [];
 let currentProject = null;
 
+// Project Wiki state
+let wikiPages = [];
+let wikiCanEdit = false;
+let currentWikiPage = null;
+let wikiEditorMode = null; // 'edit' | 'create' | null
+let wikiPreviewing = false;
+
 function esc(str) {
   return String(str ?? '')
     .replace(/&/g, '&amp;')
@@ -21,6 +28,146 @@ function fmtDuration(sec) {
   const m = Math.floor(n / 60);
   const s = n % 60;
   return m ? `${m}m ${s}s` : `${s}s`;
+}
+
+// Lightweight XSS-safe GFM Markdown renderer (HTML escaped first).
+function renderMarkdown(md) {
+  const src = String(md || '').replace(/\r\n/g, '\n');
+  const codeBlocks = [];
+  const text = src.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_m, _lang, body) => {
+    const idx = codeBlocks.length;
+    codeBlocks.push(`<pre><code>${esc(body.replace(/\n$/, ''))}</code></pre>`);
+    return `@@CODEBLOCK_${idx}@@`;
+  });
+
+  const inline = (line) => {
+    const tokens = [];
+    const stash = (html) => {
+      const idx = tokens.length;
+      tokens.push(html);
+      return `@@TOK_${idx}@@`;
+    };
+    let s = esc(line);
+    s = s.replace(/`([^`]+)`/g, (_m, code) => stash(`<code>${code}</code>`));
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)/g, (_m, label, href) =>
+      stash(`<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`)
+    );
+    s = s.replace(/(https?:\/\/[^\s<)]+)/g, (_m, url) => {
+      const clean = url.replace(/[.,;:!?]+$/, '');
+      const trail = url.slice(clean.length);
+      return stash(`<a href="${clean}" target="_blank" rel="noopener noreferrer">${clean}</a>`) + trail;
+    });
+    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+    s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
+    s = s.replace(/@@TOK_(\d+)@@/g, (_m, i) => tokens[Number(i)]);
+    return s;
+  };
+
+  const splitTableRow = (row) => {
+    let trimmed = row.trim();
+    if (trimmed.startsWith('|')) trimmed = trimmed.slice(1);
+    if (trimmed.endsWith('|')) trimmed = trimmed.slice(0, -1);
+    return trimmed.split('|').map((c) => c.trim());
+  };
+  const isTableSep = (line) => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
+
+  const lines = text.split('\n');
+  const out = [];
+  let listType = null;
+
+  const closeLists = () => {
+    if (listType === 'ul' || listType === 'task') out.push('</ul>');
+    else if (listType === 'ol') out.push('</ol>');
+    listType = null;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (/^@@CODEBLOCK_(\d+)@@$/.test(trimmed)) {
+      closeLists();
+      out.push(codeBlocks[Number(trimmed.match(/\d+/)[0])]);
+      continue;
+    }
+    if (!trimmed) {
+      closeLists();
+      continue;
+    }
+    if (trimmed.includes('|') && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+      closeLists();
+      const headers = splitTableRow(trimmed);
+      let html = '<div class="table-wrap"><table><thead><tr>';
+      for (const h of headers) html += `<th>${inline(h)}</th>`;
+      html += '</tr></thead><tbody>';
+      i += 2;
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+        const cells = splitTableRow(lines[i]);
+        html += '<tr>';
+        for (let c = 0; c < headers.length; c++) html += `<td>${inline(cells[c] || '')}</td>`;
+        html += '</tr>';
+        i++;
+      }
+      i--;
+      html += '</tbody></table></div>';
+      out.push(html);
+      continue;
+    }
+    if (/^---+$/.test(trimmed)) {
+      closeLists();
+      out.push('<hr />');
+      continue;
+    }
+    const h = trimmed.match(/^(#{1,4})\s+(.+)$/);
+    if (h) {
+      closeLists();
+      out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`);
+      continue;
+    }
+    if (trimmed.startsWith('> ')) {
+      closeLists();
+      out.push(`<blockquote>${inline(trimmed.slice(2))}</blockquote>`);
+      continue;
+    }
+    const task = trimmed.match(/^[-*]\s+\[([ xX])\]\s+(.+)$/);
+    if (task) {
+      if (listType !== 'task') {
+        closeLists();
+        out.push('<ul class="task-list">');
+        listType = 'task';
+      }
+      const checked = task[1].toLowerCase() === 'x';
+      out.push(
+        `<li class="task-item${checked ? ' done' : ''}"><span class="task-box" aria-hidden="true">${checked ? '✓' : ''}</span><span>${inline(task[2])}</span></li>`
+      );
+      continue;
+    }
+    const ul = trimmed.match(/^[-*]\s+(.+)$/);
+    if (ul) {
+      if (listType !== 'ul') {
+        closeLists();
+        out.push('<ul>');
+        listType = 'ul';
+      }
+      out.push(`<li>${inline(ul[1])}</li>`);
+      continue;
+    }
+    const ol = trimmed.match(/^\d+\.\s+(.+)$/);
+    if (ol) {
+      if (listType !== 'ol') {
+        closeLists();
+        out.push('<ol>');
+        listType = 'ol';
+      }
+      out.push(`<li>${inline(ol[1])}</li>`);
+      continue;
+    }
+    closeLists();
+    out.push(`<p>${inline(trimmed)}</p>`);
+  }
+  closeLists();
+  return out.join('\n');
 }
 
 async function api(url, opts = {}) {
@@ -49,6 +196,8 @@ function setActiveTab(tabName) {
 document.querySelectorAll('.portal-tab').forEach((btn) => {
   btn.addEventListener('click', () => setActiveTab(btn.dataset.tab));
 });
+
+// ───────────────────────── Analytics ─────────────────────────
 
 function renderMetricRows(selector, rows, emptyLabel = 'No data in this window yet') {
   const tbody = $(selector + ' tbody');
@@ -137,6 +286,198 @@ async function loadAnalytics() {
   }
 }
 
+// ───────────────────────── Project Wiki ─────────────────────────
+
+function showWikiError(msg) {
+  const el = $('#pwiki-error');
+  if (!msg) {
+    el.classList.add('hidden');
+    el.textContent = '';
+    return;
+  }
+  el.textContent = msg;
+  el.classList.remove('hidden');
+}
+
+function renderWikiSidebar() {
+  const listEl = $('#pwiki-sidebar-list');
+  if (!wikiPages.length) {
+    listEl.innerHTML = '<div class="muted" style="font-size:0.86rem;">No pages yet.</div>';
+    return;
+  }
+  const byCat = new Map();
+  for (const p of wikiPages) {
+    const cat = p.category || 'General';
+    if (!byCat.has(cat)) byCat.set(cat, []);
+    byCat.get(cat).push(p);
+  }
+  let html = '';
+  for (const [cat, pages] of byCat.entries()) {
+    html += `<div class="wiki-sidebar-section">
+      <div class="wiki-sidebar-cat">${esc(cat)}</div>
+      ${pages
+        .map(
+          (p) =>
+            `<a href="#" class="wiki-nav-link${currentWikiPage && currentWikiPage.slug === p.slug ? ' active' : ''}" data-pwiki-slug="${esc(p.slug)}"><span>${esc(p.title)}</span></a>`
+        )
+        .join('')}
+    </div>`;
+  }
+  listEl.innerHTML = html;
+}
+
+function showWikiView(mode) {
+  $('#pwiki-read-view').classList.toggle('hidden', mode !== 'read');
+  $('#pwiki-empty-view').classList.toggle('hidden', mode !== 'empty');
+  $('#pwiki-edit-view').classList.toggle('hidden', mode !== 'edit');
+}
+
+async function openWikiPage(pageSlug) {
+  if (!currentProject) return;
+  showWikiError('');
+  wikiEditorMode = null;
+  try {
+    const page = await api(
+      `/api/portal/projects/${encodeURIComponent(currentProject.slug)}/wiki/${encodeURIComponent(pageSlug)}`
+    );
+    currentWikiPage = page;
+    renderWikiSidebar();
+    $('#pwiki-meta').textContent = `${page.category || 'General'} · Updated ${page.updated_at || ''} by ${page.updated_by || 'system'}`;
+    $('#pwiki-body').innerHTML = renderMarkdown(page.content);
+    $('#pwiki-edit-btn').classList.toggle('hidden', !wikiCanEdit);
+    $('#pwiki-delete-btn').classList.toggle('hidden', !wikiCanEdit);
+    showWikiView('read');
+  } catch (err) {
+    showWikiError(err.message);
+  }
+}
+
+function openWikiEditor(mode) {
+  wikiEditorMode = mode;
+  wikiPreviewing = false;
+  $('#pwiki-ed-content-wrap').classList.remove('hidden');
+  $('#pwiki-ed-preview').classList.add('hidden');
+  $('#pwiki-preview-btn').textContent = 'Preview';
+
+  if (mode === 'create') {
+    $('#pwiki-editor-heading').textContent = 'New Wiki Page';
+    $('#pwiki-ed-title').value = '';
+    $('#pwiki-ed-category').value = 'General';
+    $('#pwiki-ed-order').value = '100';
+    $('#pwiki-ed-content').value = '';
+  } else if (currentWikiPage) {
+    $('#pwiki-editor-heading').textContent = `Edit: ${currentWikiPage.title}`;
+    $('#pwiki-ed-title').value = currentWikiPage.title || '';
+    $('#pwiki-ed-category').value = currentWikiPage.category || 'General';
+    $('#pwiki-ed-order').value = String(currentWikiPage.sort_order ?? 100);
+    $('#pwiki-ed-content').value = currentWikiPage.content || '';
+  }
+  showWikiView('edit');
+  $('#pwiki-ed-title').focus();
+}
+
+async function loadProjectWiki(preferSlug = '') {
+  if (!currentProject) return;
+  showWikiError('');
+  wikiEditorMode = null;
+  currentWikiPage = null;
+
+  try {
+    const res = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/wiki`);
+    wikiPages = res.pages || [];
+    wikiCanEdit = Boolean(res.can_edit);
+
+    $('#pwiki-new-btn').classList.toggle('hidden', !wikiCanEdit);
+    $('#pwiki-empty-new-btn').classList.toggle('hidden', !wikiCanEdit);
+
+    renderWikiSidebar();
+    if (!wikiPages.length) {
+      showWikiView('empty');
+      return;
+    }
+    const target = (preferSlug && wikiPages.find((p) => p.slug === preferSlug)) || wikiPages[0];
+    await openWikiPage(target.slug);
+  } catch (err) {
+    showWikiError(err.message);
+  }
+}
+
+$('#pwiki-sidebar-list').addEventListener('click', (e) => {
+  const link = e.target.closest('[data-pwiki-slug]');
+  if (!link) return;
+  e.preventDefault();
+  openWikiPage(link.dataset.pwikiSlug);
+});
+
+$('#pwiki-new-btn').addEventListener('click', () => openWikiEditor('create'));
+$('#pwiki-empty-new-btn').addEventListener('click', () => openWikiEditor('create'));
+$('#pwiki-edit-btn').addEventListener('click', () => openWikiEditor('edit'));
+
+$('#pwiki-cancel-btn').addEventListener('click', () => {
+  wikiEditorMode = null;
+  if (currentWikiPage) showWikiView('read');
+  else showWikiView('empty');
+});
+
+$('#pwiki-preview-btn').addEventListener('click', () => {
+  wikiPreviewing = !wikiPreviewing;
+  $('#pwiki-ed-content-wrap').classList.toggle('hidden', wikiPreviewing);
+  $('#pwiki-ed-preview').classList.toggle('hidden', !wikiPreviewing);
+  $('#pwiki-preview-btn').textContent = wikiPreviewing ? 'Edit Markdown' : 'Preview';
+  if (wikiPreviewing) {
+    $('#pwiki-ed-preview').innerHTML = renderMarkdown($('#pwiki-ed-content').value);
+  }
+});
+
+$('#pwiki-save-btn').addEventListener('click', async () => {
+  if (!currentProject || !wikiEditorMode) return;
+  showWikiError('');
+  const payload = {
+    title: $('#pwiki-ed-title').value.trim(),
+    category: $('#pwiki-ed-category').value.trim() || 'General',
+    sort_order: Number($('#pwiki-ed-order').value) || 100,
+    content: $('#pwiki-ed-content').value,
+  };
+  if (!payload.title) {
+    showWikiError('Page title is required.');
+    return;
+  }
+  try {
+    let saved;
+    if (wikiEditorMode === 'create') {
+      saved = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/wiki`, {
+        method: 'POST',
+        body: payload,
+      });
+    } else {
+      saved = await api(
+        `/api/portal/projects/${encodeURIComponent(currentProject.slug)}/wiki/${encodeURIComponent(currentWikiPage.slug)}`,
+        { method: 'PUT', body: payload }
+      );
+    }
+    await loadProjectWiki(saved.slug);
+  } catch (err) {
+    showWikiError(err.message);
+  }
+});
+
+$('#pwiki-delete-btn').addEventListener('click', async () => {
+  if (!currentProject || !currentWikiPage) return;
+  if (!confirm(`Delete wiki page "${currentWikiPage.title}"?`)) return;
+  showWikiError('');
+  try {
+    await api(
+      `/api/portal/projects/${encodeURIComponent(currentProject.slug)}/wiki/${encodeURIComponent(currentWikiPage.slug)}`,
+      { method: 'DELETE' }
+    );
+    await loadProjectWiki();
+  } catch (err) {
+    showWikiError(err.message);
+  }
+});
+
+// ───────────────────────── Project Selection ─────────────────────────
+
 function selectProject(slug) {
   const proj = projects.find((p) => p.slug === slug) || projects[0];
   if (!proj) return;
@@ -162,22 +503,12 @@ function selectProject(slug) {
     siteLink.classList.add('hidden');
   }
 
-  const wikiLink = $('#proj-wiki-link');
-  const hasWikiAccess =
-    proj.wiki_space_slug &&
-    (me.role === 'admin' || (myAccess.spaces || []).some((s) => s.slug === proj.wiki_space_slug));
-  if (hasWikiAccess) {
-    wikiLink.href = `/wiki/${encodeURIComponent(proj.wiki_space_slug)}`;
-    wikiLink.classList.remove('hidden');
-  } else {
-    wikiLink.classList.add('hidden');
-  }
-
   $('#billing-plan-name').textContent = proj.plan_label || 'Managed Website & Support';
   $('#billing-stub-msg').classList.add('hidden');
   $('#ticket-stub-msg').classList.add('hidden');
 
   loadAnalytics();
+  loadProjectWiki();
 }
 
 $('#project-switcher').addEventListener('change', (e) => {
@@ -237,8 +568,8 @@ $('#logout-btn').addEventListener('click', async () => {
     myAccess = res.access || { spaces: [], pages: [], projects: [] };
     projects = myAccess.projects || [];
 
-    if (me.role !== 'admin' && (!myAccess.spaces || !myAccess.spaces.length)) {
-      $('#nav-wiki-link').classList.add('hidden');
+    if (me.role === 'admin') {
+      $('#nav-wiki-link').classList.remove('hidden');
     }
 
     if (!projects.length) {

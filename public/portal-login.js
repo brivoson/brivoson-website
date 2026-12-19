@@ -112,16 +112,7 @@ $('#register-form').addEventListener('submit', async (e) => {
       const inv = await apiJson(`/api/auth/invite/${encodeURIComponent(inviteToken)}`);
       const banner = $('#invite-banner');
       banner.classList.remove('hidden');
-      const grants = [];
-      for (const p of inv.projectGrants || []) {
-        grants.push(`${p.name} Portal`);
-      }
-      for (const s of inv.spaceGrants || []) {
-        grants.push(`${s.name} Wiki (${s.access})`);
-      }
-      for (const p of inv.pageGrants || []) {
-        grants.push(`${p.space_name} / ${p.title} (${p.access})`);
-      }
+      const grants = (inv.projectGrants || []).map((p) => `${p.name} Portal`);
       const grantSummary = grants.length ? ` Included access: ${grants.join(', ')}.` : '';
       banner.textContent = `You've been invited to Brivoson${inv.label ? ` (${inv.label})` : ''}.${grantSummary} Create your account below to access your portal immediately.`;
       $('#register-heading').textContent = 'Accept Your Brivoson Invite';

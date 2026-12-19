@@ -9,6 +9,19 @@ const UMAMI_USER = process.env.UMAMI_USER || 'admin';
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,48}$/;
 
+function slugify(str) {
+  return String(str || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function canEditProjectWiki(user, project) {
+  if (!user || !project) return false;
+  return user.role === 'admin' || project.member_role === 'owner';
+}
+
 const RANGE_MS = {
   '24h': 24 * 3600 * 1000,
   '7d': 7 * 86400 * 1000,
@@ -146,6 +159,16 @@ router.post('/projects', requireAuth, requireAdmin, (req, res) => {
      VALUES (?, ?, ?, ?, ?, ?)`
   ).run(cleanSlug, cleanName, cleanDomain, cleanUmami, cleanWiki, cleanPlan);
 
+  // Seed a starter wiki overview page for the new project.
+  db.prepare(
+    `INSERT OR IGNORE INTO portal_wiki_pages (project_slug, slug, title, content, category, sort_order, updated_by)
+     VALUES (?, 'overview', 'Project Overview', ?, 'General', 10, ?)`
+  ).run(
+    cleanSlug,
+    `# ${cleanName}\n\nWelcome to the **${cleanName}** project wiki.\n\n${cleanDomain ? `- **Live Website:** https://${cleanDomain}\n` : ''}- **Support Contact:** phil@brivoson.com\n`,
+    req.user.username
+  );
+
   res.status(201).json(db.prepare('SELECT * FROM portal_projects WHERE slug = ?').get(cleanSlug));
 });
 
@@ -225,6 +248,129 @@ router.get('/projects/:slug/analytics', requireAuth, async (req, res) => {
   } catch (err) {
     res.status(err.status || 500).json({ error: err.message || 'Unable to load analytics right now.' });
   }
+});
+
+// --- Project Wiki (Scoped to Portal Project) ---
+
+// GET /api/portal/projects/:slug/wiki — list wiki pages for an authorized project.
+router.get('/projects/:slug/wiki', requireAuth, (req, res) => {
+  const project = canAccessProject(req.user, req.params.slug);
+  if (!project) return res.status(403).json({ error: 'you do not have access to this project' });
+
+  const pages = db
+    .prepare(
+      `SELECT id, project_slug, slug, title, category, sort_order, updated_by, updated_at, created_at
+       FROM portal_wiki_pages
+       WHERE project_slug = ?
+       ORDER BY category COLLATE NOCASE, sort_order, title COLLATE NOCASE`
+    )
+    .all(project.slug);
+
+  res.json({
+    pages,
+    can_edit: canEditProjectWiki(req.user, project),
+  });
+});
+
+// GET /api/portal/projects/:slug/wiki/:pageSlug — read one project wiki page.
+router.get('/projects/:slug/wiki/:pageSlug', requireAuth, (req, res) => {
+  const project = canAccessProject(req.user, req.params.slug);
+  if (!project) return res.status(403).json({ error: 'you do not have access to this project' });
+
+  const page = db
+    .prepare('SELECT * FROM portal_wiki_pages WHERE project_slug = ? AND slug = ?')
+    .get(project.slug, req.params.pageSlug);
+  if (!page) return res.status(404).json({ error: 'wiki page not found' });
+
+  res.json({ ...page, can_edit: canEditProjectWiki(req.user, project) });
+});
+
+// POST /api/portal/projects/:slug/wiki — create a wiki page (admin or project owner).
+router.post('/projects/:slug/wiki', requireAuth, (req, res) => {
+  const project = canAccessProject(req.user, req.params.slug);
+  if (!project) return res.status(403).json({ error: 'you do not have access to this project' });
+  if (!canEditProjectWiki(req.user, project)) {
+    return res.status(403).json({ error: 'edit permission is required to create wiki pages' });
+  }
+
+  const { title, slug: rawSlug, content = '', category = 'General', sort_order = 100 } = req.body || {};
+  const cleanTitle = String(title || '').trim();
+  const pageSlug = slugify(rawSlug || cleanTitle);
+  if (!cleanTitle || !pageSlug) return res.status(400).json({ error: 'title is required' });
+
+  const exists = db
+    .prepare('SELECT id FROM portal_wiki_pages WHERE project_slug = ? AND slug = ?')
+    .get(project.slug, pageSlug);
+  if (exists) return res.status(409).json({ error: `page "${pageSlug}" already exists in this project wiki` });
+
+  const info = db
+    .prepare(
+      `INSERT INTO portal_wiki_pages (project_slug, slug, title, content, category, sort_order, updated_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      project.slug,
+      pageSlug,
+      cleanTitle,
+      String(content || ''),
+      String(category || 'General').trim() || 'General',
+      Number(sort_order) || 100,
+      req.user.username
+    );
+
+  const created = db.prepare('SELECT * FROM portal_wiki_pages WHERE id = ?').get(info.lastInsertRowid);
+  res.status(201).json({ ...created, can_edit: true });
+});
+
+// PUT /api/portal/projects/:slug/wiki/:pageSlug — update a project wiki page.
+router.put('/projects/:slug/wiki/:pageSlug', requireAuth, (req, res) => {
+  const project = canAccessProject(req.user, req.params.slug);
+  if (!project) return res.status(403).json({ error: 'you do not have access to this project' });
+  if (!canEditProjectWiki(req.user, project)) {
+    return res.status(403).json({ error: 'edit permission is required to update wiki pages' });
+  }
+
+  const page = db
+    .prepare('SELECT * FROM portal_wiki_pages WHERE project_slug = ? AND slug = ?')
+    .get(project.slug, req.params.pageSlug);
+  if (!page) return res.status(404).json({ error: 'wiki page not found' });
+
+  const { title, content, category, sort_order } = req.body || {};
+  const nextTitle = title !== undefined ? String(title).trim() : page.title;
+  if (!nextTitle) return res.status(400).json({ error: 'title cannot be empty' });
+
+  db.prepare(
+    `UPDATE portal_wiki_pages
+     SET title = ?, content = ?, category = ?, sort_order = ?, updated_by = ?, updated_at = datetime('now')
+     WHERE id = ?`
+  ).run(
+    nextTitle,
+    content !== undefined ? String(content) : page.content,
+    category !== undefined ? String(category).trim() || 'General' : page.category,
+    sort_order !== undefined ? Number(sort_order) || 100 : page.sort_order,
+    req.user.username,
+    page.id
+  );
+
+  const updated = db.prepare('SELECT * FROM portal_wiki_pages WHERE id = ?').get(page.id);
+  res.json({ ...updated, can_edit: true });
+});
+
+// DELETE /api/portal/projects/:slug/wiki/:pageSlug — delete a project wiki page.
+router.delete('/projects/:slug/wiki/:pageSlug', requireAuth, (req, res) => {
+  const project = canAccessProject(req.user, req.params.slug);
+  if (!project) return res.status(403).json({ error: 'you do not have access to this project' });
+  if (!canEditProjectWiki(req.user, project)) {
+    return res.status(403).json({ error: 'edit permission is required to delete wiki pages' });
+  }
+
+  const page = db
+    .prepare('SELECT id FROM portal_wiki_pages WHERE project_slug = ? AND slug = ?')
+    .get(project.slug, req.params.pageSlug);
+  if (!page) return res.status(404).json({ error: 'wiki page not found' });
+
+  db.prepare('DELETE FROM portal_wiki_pages WHERE id = ?').run(page.id);
+  res.status(204).end();
 });
 
 // --- Stubbed Billing (Stripe Customer Portal) ---

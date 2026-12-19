@@ -4,8 +4,6 @@ const $ = (s) => document.querySelector(s);
 
 let me = null;
 let myAccess = { spaces: [], pages: [], projects: [] };
-let allSpaces = [];
-let allPages = [];
 let allProjects = [];
 let editingUserId = null;
 
@@ -57,7 +55,7 @@ function renderMyAccess() {
           </div>
           <div class="muted" style="font-size:0.85rem;">${esc(p.domain || p.plan_label || `/portal/${p.slug}`)}</div>
           <div class="muted" style="font-size:0.8rem;margin-top:auto;">
-            <code>/portal/${esc(p.slug)}</code> · Analytics &amp; Support
+            <code>/portal/${esc(p.slug)}</code> · Analytics, Wiki &amp; Support
           </div>
         </a>`
         )
@@ -65,141 +63,63 @@ function renderMyAccess() {
     }
   }
 
-  const grid = $('#my-spaces-grid');
-  if (!myAccess.spaces.length) {
-    grid.innerHTML =
-      '<p class="muted" style="margin:0;">No wiki spaces assigned to your account yet. Contact an administrator if you expect access to a client wiki.</p>';
-  } else {
-    grid.innerHTML = myAccess.spaces
-      .map(
-        (s) => `
-      <a class="space-card" href="/wiki/${encodeURIComponent(s.slug)}">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-          <strong>${esc(s.name)}</strong>
-          <span class="badge badge-${esc(s.access)}">${esc(s.access)}</span>
-        </div>
-        <div class="muted" style="font-size:0.85rem;">${esc(s.description || `/wiki/${s.slug}`)}</div>
-        <div class="muted" style="font-size:0.8rem;margin-top:auto;">
-          <code>/wiki/${esc(s.slug)}</code> · ${s.page_count} page${s.page_count === 1 ? '' : 's'}
-          ${s.is_admin_only ? ' · <span class="badge badge-admin">Admin only</span>' : ''}
-        </div>
-      </a>`
-      )
-      .join('');
+  // Standalone /wiki is admin-only
+  const adminWikisCard = $('#admin-wikis-card');
+  if (me && me.role === 'admin' && adminWikisCard) {
+    adminWikisCard.classList.remove('hidden');
+    const grid = $('#my-spaces-grid');
+    if (!myAccess.spaces || !myAccess.spaces.length) {
+      grid.innerHTML = '<p class="muted" style="margin:0;">No internal wiki spaces yet.</p>';
+    } else {
+      grid.innerHTML = myAccess.spaces
+        .map(
+          (s) => `
+        <a class="space-card" href="/wiki/${encodeURIComponent(s.slug)}">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <strong>${esc(s.name)}</strong>
+            <span class="badge badge-admin">Admin</span>
+          </div>
+          <div class="muted" style="font-size:0.85rem;">${esc(s.description || `/wiki/${s.slug}`)}</div>
+          <div class="muted" style="font-size:0.8rem;margin-top:auto;">
+            <code>/wiki/${esc(s.slug)}</code> · ${s.page_count} page${s.page_count === 1 ? '' : 's'}
+          </div>
+        </a>`
+        )
+        .join('');
+    }
   }
+}
 
-  const pagesWrap = $('#my-pages-wrap');
-  const pagesList = $('#my-pages-list');
-  if (myAccess.pages && myAccess.pages.length) {
-    pagesWrap.classList.remove('hidden');
-    pagesList.innerHTML = myAccess.pages
-      .map(
-        (p) => `
+function buildProjectPickerHtml(prefix, projects = [], existingProjectMap = new Map()) {
+  if (!projects.length) {
+    return '<p class="muted" style="margin:0;">No client portal projects configured yet.</p>';
+  }
+  return projects
+    .map((p) => {
+      const cur = existingProjectMap.get(p.slug);
+      return `
       <div class="grant-row">
-        <div>
-          <a href="/wiki/${encodeURIComponent(p.space_slug)}/${encodeURIComponent(p.slug)}"><strong>${esc(p.title)}</strong></a>
-          <span class="muted"> in ${esc(p.space_name)}</span>
-        </div>
-        <span class="badge badge-${esc(p.access)}">${esc(p.access)}</span>
-      </div>`
-      )
-      .join('');
-  } else {
-    pagesWrap.classList.add('hidden');
-  }
+        <label>
+          <input type="checkbox" data-${prefix}-project="${esc(p.slug)}" ${cur ? 'checked' : ''} />
+          <span><strong>${esc(p.name)}</strong>${p.domain ? ` <span class="muted">(${esc(p.domain)})</span>` : ''}</span>
+        </label>
+        <select data-${prefix}-project-role="${esc(p.slug)}">
+          <option value="member" ${cur !== 'owner' ? 'selected' : ''}>Client Member (read wiki)</option>
+          <option value="owner" ${cur === 'owner' ? 'selected' : ''}>Project Owner (edit wiki)</option>
+        </select>
+      </div>`;
+    })
+    .join('');
 }
 
-function buildGrantPickerHtml(
-  prefix,
-  spaces,
-  pages,
-  projects = [],
-  existingSpaceMap = new Map(),
-  existingPageMap = new Map(),
-  existingProjectMap = new Map()
-) {
-  const projectHtml = projects.length
-    ? projects
-        .map((p) => {
-          const cur = existingProjectMap.get(p.slug);
-          return `
-        <div class="grant-row">
-          <label>
-            <input type="checkbox" data-${prefix}-project="${esc(p.slug)}" ${cur ? 'checked' : ''} />
-            <span><strong>${esc(p.name)}</strong>${p.domain ? ` <span class="muted">(${esc(p.domain)})</span>` : ''}</span>
-          </label>
-          <select data-${prefix}-project-role="${esc(p.slug)}">
-            <option value="member" ${cur !== 'owner' ? 'selected' : ''}>Client Member</option>
-            <option value="owner" ${cur === 'owner' ? 'selected' : ''}>Project Owner</option>
-          </select>
-        </div>`;
-        })
-        .join('')
-    : '<p class="muted" style="margin:0;">No client portal projects configured yet.</p>';
-
-  const nonAdminSpaces = spaces.filter((s) => !s.is_admin_only);
-  const spaceHtml = nonAdminSpaces.length
-    ? nonAdminSpaces
-        .map((s) => {
-          const cur = existingSpaceMap.get(s.slug);
-          return `
-        <div class="grant-row">
-          <label>
-            <input type="checkbox" data-${prefix}-space="${esc(s.slug)}" ${cur ? 'checked' : ''} />
-            <span><strong>${esc(s.name)}</strong> <span class="muted">(/wiki/${esc(s.slug)})</span></span>
-          </label>
-          <select data-${prefix}-space-access="${esc(s.slug)}">
-            <option value="read" ${cur !== 'write' ? 'selected' : ''}>Read</option>
-            <option value="write" ${cur === 'write' ? 'selected' : ''}>Write</option>
-          </select>
-        </div>`;
-        })
-        .join('')
-    : '<p class="muted" style="margin:0;">No client wiki spaces yet. Create one on the <a href="/wiki">Wiki</a> page (e.g. <code>salas</code>).</p>';
-
-  const nonAdminPages = pages.filter((p) => !p.is_admin_only);
-  const pageHtml = nonAdminPages.length
-    ? nonAdminPages
-        .map((p) => {
-          const cur = existingPageMap.get(p.id);
-          return `
-        <div class="grant-row">
-          <label>
-            <input type="checkbox" data-${prefix}-page="${p.id}" ${cur ? 'checked' : ''} />
-            <span><strong>${esc(p.title)}</strong> <span class="muted">(${esc(p.space_name)} · /wiki/${esc(p.space_slug)}/${esc(p.slug)})</span></span>
-          </label>
-          <select data-${prefix}-page-access="${p.id}">
-            <option value="read" ${cur !== 'write' ? 'selected' : ''}>Read</option>
-            <option value="write" ${cur === 'write' ? 'selected' : ''}>Write</option>
-          </select>
-        </div>`;
-        })
-        .join('')
-    : '<p class="muted" style="margin:0;">No client wiki pages available yet.</p>';
-
-  return { projectHtml, spaceHtml, pageHtml };
-}
-
-function readGrantsFromContainer(container, prefix) {
+function readProjectGrants(container, prefix) {
   const projectGrants = [];
   container.querySelectorAll(`input[data-${prefix}-project]:checked`).forEach((cb) => {
     const slug = cb.getAttribute(`data-${prefix}-project`);
     const sel = container.querySelector(`select[data-${prefix}-project-role="${CSS.escape(slug)}"]`);
     projectGrants.push({ project_slug: slug, role: sel ? sel.value : 'member' });
   });
-  const spaceGrants = [];
-  container.querySelectorAll(`input[data-${prefix}-space]:checked`).forEach((cb) => {
-    const slug = cb.getAttribute(`data-${prefix}-space`);
-    const sel = container.querySelector(`select[data-${prefix}-space-access="${CSS.escape(slug)}"]`);
-    spaceGrants.push({ space_slug: slug, access: sel ? sel.value : 'read' });
-  });
-  const pageGrants = [];
-  container.querySelectorAll(`input[data-${prefix}-page]:checked`).forEach((cb) => {
-    const id = Number(cb.getAttribute(`data-${prefix}-page`));
-    const sel = container.querySelector(`select[data-${prefix}-page-access="${id}"]`);
-    pageGrants.push({ page_id: id, access: sel ? sel.value : 'read' });
-  });
-  return { projectGrants, spaceGrants, pageGrants };
+  return projectGrants;
 }
 
 async function loadAdminData() {
@@ -207,22 +127,14 @@ async function loadAdminData() {
   $('#admin-invites-section').classList.remove('hidden');
   $('#admin-users-section').classList.remove('hidden');
 
-  const [spaces, pages, projects, users, invites] = await Promise.all([
-    api('/api/wiki/spaces'),
-    api('/api/wiki/all-pages'),
+  const [projects, users, invites] = await Promise.all([
     api('/api/portal/projects'),
     api('/api/auth/users'),
     api('/api/auth/invites'),
   ]);
-  allSpaces = spaces;
-  allPages = pages;
   allProjects = projects;
 
-  // Populate invite pickers
-  const { projectHtml, spaceHtml, pageHtml } = buildGrantPickerHtml('inv', allSpaces, allPages, allProjects);
-  $('#inv-projects-picker').innerHTML = projectHtml;
-  $('#inv-spaces-picker').innerHTML = spaceHtml;
-  $('#inv-pages-picker').innerHTML = pageHtml;
+  $('#inv-projects-picker').innerHTML = buildProjectPickerHtml('inv', allProjects);
 
   // Render invites table
   const invBody = $('#invites-table tbody');
@@ -232,11 +144,7 @@ async function loadAdminData() {
     invBody.innerHTML = invites
       .map((inv) => {
         const url = `${location.origin}/login?invite=${encodeURIComponent(inv.token)}`;
-        const grants = [
-          ...(inv.projectGrants || []).map((p) => `Portal: ${p.name}`),
-          ...(inv.spaceGrants || []).map((s) => `${s.name} (${s.access})`),
-          ...(inv.pageGrants || []).map((p) => `${p.space_name}/${p.title} (${p.access})`),
-        ];
+        const grants = (inv.projectGrants || []).map((p) => `${p.name} (${p.role})`);
         const statusBadge = inv.used_at
           ? '<span class="badge badge-active">Used</span>'
           : inv.expired
@@ -266,19 +174,17 @@ async function loadAdminData() {
       const isSelf = me && u.id === me.id;
       const grants =
         u.role === 'admin'
-          ? '<span class="muted">All projects &amp; spaces (Admin)</span>'
-          : [
-              ...(u.projectGrants || []).map((p) => `<span class="badge badge-active">Portal: ${esc(p.project_name)}</span>`),
-              ...(u.spaceGrants || []).map((s) => `<span class="badge badge-${esc(s.access)}">${esc(s.space_name)}: ${esc(s.access)}</span>`),
-              ...(u.pageGrants || []).map((p) => `<span class="badge badge-${esc(p.access)}">${esc(p.space_slug)}/${esc(p.slug)}: ${esc(p.access)}</span>`),
-            ].join(' ') || '<span class="muted">None</span>';
+          ? '<span class="muted">All projects &amp; Admin Wiki</span>'
+          : (u.projectGrants || [])
+              .map((p) => `<span class="badge badge-active">${esc(p.project_name)} (${esc(p.role)})</span>`)
+              .join(' ') || '<span class="muted">None</span>';
 
       const btns = [];
       if (u.status === 'pending') {
         btns.push(`<button type="button" class="btn btn-sm btn-primary" data-approve-user="${u.id}">Approve</button>`);
       }
       if (u.role !== 'admin') {
-        btns.push(`<button type="button" class="btn btn-sm" data-perm-user="${u.id}">Edit Access</button>`);
+        btns.push(`<button type="button" class="btn btn-sm" data-perm-user="${u.id}">Edit Projects</button>`);
       }
       if (!isSelf) {
         const nextRole = u.role === 'admin' ? 'customer' : 'admin';
@@ -303,14 +209,13 @@ async function loadAdminData() {
     })
     .join('');
 
-  // Store users for modal lookup
   window.__adminUsers = users;
 }
 
 $('#invite-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   showBanner('');
-  const { projectGrants, spaceGrants, pageGrants } = readGrantsFromContainer($('#invite-form'), 'inv');
+  const projectGrants = readProjectGrants($('#invite-form'), 'inv');
   try {
     const created = await api('/api/auth/invites', {
       method: 'POST',
@@ -320,8 +225,6 @@ $('#invite-form').addEventListener('submit', async (e) => {
         email: $('#inv-email').value.trim(),
         role: $('#inv-role').value,
         projectGrants,
-        spaceGrants,
-        pageGrants,
       },
     });
     const box = $('#invite-result');
@@ -387,14 +290,9 @@ $('#users-table').addEventListener('click', async (e) => {
     const user = (window.__adminUsers || []).find((u) => u.id === uid);
     if (!user) return;
     editingUserId = uid;
-    $('#perm-modal-title').textContent = `Portal & Wiki Access — ${user.username}`;
-    const spMap = new Map((user.spaceGrants || []).map((g) => [g.space_slug, g.access]));
-    const pgMap = new Map((user.pageGrants || []).map((g) => [g.page_id, g.access]));
+    $('#perm-modal-title').textContent = `Portal Access — ${user.username}`;
     const prMap = new Map((user.projectGrants || []).map((g) => [g.project_slug, g.role]));
-    const { projectHtml, spaceHtml, pageHtml } = buildGrantPickerHtml('perm', allSpaces, allPages, allProjects, spMap, pgMap, prMap);
-    $('#perm-projects-picker').innerHTML = projectHtml;
-    $('#perm-spaces-picker').innerHTML = spaceHtml;
-    $('#perm-pages-picker').innerHTML = pageHtml;
+    $('#perm-projects-picker').innerHTML = buildProjectPickerHtml('perm', allProjects, prMap);
     $('#perm-modal').classList.remove('hidden');
   }
 });
@@ -404,14 +302,14 @@ $('#perm-cancel').addEventListener('click', () => $('#perm-modal').classList.add
 $('#perm-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!editingUserId) return;
-  const { projectGrants, spaceGrants, pageGrants } = readGrantsFromContainer($('#perm-form'), 'perm');
+  const projectGrants = readProjectGrants($('#perm-form'), 'perm');
   try {
     await api(`/api/auth/users/${editingUserId}/permissions`, {
       method: 'PUT',
-      body: { projectGrants, spaceGrants, pageGrants },
+      body: { projectGrants },
     });
     $('#perm-modal').classList.add('hidden');
-    showBanner('Permissions updated.', 'ok');
+    showBanner('Portal access updated.', 'ok');
     await loadAdminData();
   } catch (err) {
     showBanner(err.message, 'err');
@@ -447,7 +345,11 @@ $('#logout-btn').addEventListener('click', async () => {
   try {
     const res = await api('/api/auth/me');
     me = res.user;
-    myAccess = res.access || { spaces: [], pages: [] };
+    myAccess = res.access || { spaces: [], pages: [], projects: [] };
+    if (me.role === 'admin') {
+      const navWiki = $('#nav-wiki-link');
+      if (navWiki) navWiki.classList.remove('hidden');
+    }
     $('#welcome-heading').textContent = me.display_name ? `Welcome, ${me.display_name}` : `Welcome, ${me.username}`;
     $('#whoami-line').innerHTML = `Signed in as <strong>${esc(me.username)}</strong>${me.email ? ` (${esc(me.email)})` : ''} · <span class="badge badge-${esc(me.role)}">${esc(me.role)}</span>`;
     renderMyAccess();

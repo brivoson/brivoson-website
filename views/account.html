@@ -18,7 +18,7 @@
     </a>
     <nav class="portal-nav">
       <a href="/portal" class="btn btn-sm">Portal</a>
-      <a href="/wiki" class="btn btn-sm">Wiki</a>
+      <a href="/wiki" id="nav-wiki-link" class="btn btn-sm hidden">Admin Wiki</a>
       <a href="/account" class="btn btn-sm btn-primary">Account</a>
       <button type="button" id="logout-btn" class="btn btn-sm">Log out</button>
     </nav>
@@ -41,24 +41,20 @@
       <div id="my-projects-grid" class="card-grid"></div>
     </section>
 
-    <!-- Customer / User Accessible Wikis -->
-    <section class="card">
+    <!-- Admin-only Internal Wikis -->
+    <section id="admin-wikis-card" class="card hidden">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
-        <h2 style="margin:0;">Your Wiki Spaces</h2>
-        <a href="/wiki" class="btn btn-sm">Open Wiki →</a>
+        <h2 style="margin:0;">Internal Admin Wiki</h2>
+        <a href="/wiki" class="btn btn-sm">Open Admin Wiki →</a>
       </div>
       <div id="my-spaces-grid" class="card-grid"></div>
-      <div id="my-pages-wrap" class="hidden" style="margin-top:20px;">
-        <h3 style="margin-bottom:10px;">Individually Assigned Pages</h3>
-        <div id="my-pages-list"></div>
-      </div>
     </section>
 
     <!-- Admin Panel: Invite Customer Link Generator -->
     <section id="admin-invites-section" class="card hidden">
       <h2>Invite a Customer (Registration Link)</h2>
       <p class="muted" style="margin-top:0;">
-        Generate a single-use link to send to a customer. When they open it and create their account, they are activated automatically with the exact wiki spaces and pages you choose below.
+        Generate a single-use link to send to a customer. When they open it and create their account, they are activated automatically and land in <code>/portal</code> with access to the projects you select below (including analytics, project wiki, billing, and requests).
       </p>
       <form id="invite-form">
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;">
@@ -77,28 +73,16 @@
           <div class="field">
             <label for="inv-role">Account Role</label>
             <select id="inv-role">
-              <option value="customer" selected>Customer (scoped access)</option>
+              <option value="customer" selected>Customer (portal access)</option>
               <option value="admin">Administrator (full access)</option>
             </select>
           </div>
         </div>
 
         <div class="field">
-          <label>Grant Access to Client Portal Projects (analytics, billing &amp; requests)</label>
+          <label>Grant Access to Client Portal Projects (analytics, project wiki, billing &amp; requests)</label>
           <div id="inv-projects-picker"></div>
         </div>
-
-        <div class="field">
-          <label>Grant Access to Wiki Spaces (all pages in group)</label>
-          <div id="inv-spaces-picker"></div>
-        </div>
-
-        <details style="margin-bottom:14px;">
-          <summary style="cursor:pointer;font-weight:600;font-size:0.9rem;color:var(--muted);">
-            + Optional: Grant Access to Individual Pages
-          </summary>
-          <div id="inv-pages-picker" style="margin-top:10px;"></div>
-        </details>
 
         <button type="submit" class="btn btn-primary">Generate Invite Link</button>
       </form>
@@ -109,7 +93,7 @@
       <div class="table-wrap">
         <table class="data-table" id="invites-table">
           <thead>
-            <tr><th>Label / Hint</th><th>Role</th><th>Assigned Access</th><th>Status</th><th></th></tr>
+            <tr><th>Label / Hint</th><th>Role</th><th>Assigned Projects</th><th>Status</th><th></th></tr>
           </thead>
           <tbody></tbody>
         </table>
@@ -118,14 +102,14 @@
 
     <!-- Admin Panel: Users & Permissions -->
     <section id="admin-users-section" class="card hidden">
-      <h2>Users &amp; Wiki Permissions</h2>
+      <h2>Users &amp; Portal Access</h2>
       <p class="muted" style="margin-top:0;">
-        Approve new accounts, promote administrators, or assign wiki spaces and individual pages with Read or Write access.
+        Approve new accounts, promote administrators, or assign Client Portal projects.
       </p>
       <div class="table-wrap">
         <table class="data-table" id="users-table">
           <thead>
-            <tr><th>User</th><th>Role</th><th>Status</th><th>Assigned Wikis / Pages</th><th></th></tr>
+            <tr><th>User</th><th>Role</th><th>Status</th><th>Assigned Projects</th><th></th></tr>
           </thead>
           <tbody></tbody>
         </table>
@@ -158,22 +142,18 @@
   <div id="perm-modal" class="modal-backdrop hidden">
     <div class="modal-box">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-        <h2 style="margin:0;" id="perm-modal-title">Edit Wiki Access</h2>
+        <h2 style="margin:0;" id="perm-modal-title">Edit Portal Access</h2>
         <button type="button" class="btn btn-sm" id="perm-modal-close">✕</button>
       </div>
       <p class="muted" style="margin-top:0;">
-        Assign full wiki spaces (e.g. <code>/wiki/salas</code>) or individual pages with Read or Write access.
+        Assign Client Portal projects to this user. <strong>Project Owners</strong> can also edit pages in the project's portal wiki.
       </p>
       <form id="perm-form">
         <h3 style="font-size:1rem;margin-bottom:8px;">Client Portal Projects</h3>
         <div id="perm-projects-picker" style="margin-bottom:16px;"></div>
-        <h3 style="font-size:1rem;margin-bottom:8px;">Wiki Spaces</h3>
-        <div id="perm-spaces-picker" style="margin-bottom:16px;"></div>
-        <h3 style="font-size:1rem;margin-bottom:8px;">Individual Pages</h3>
-        <div id="perm-pages-picker" style="margin-bottom:16px;max-height:240px;overflow-y:auto;"></div>
         <div style="display:flex;gap:10px;justify-content:flex-end;">
           <button type="button" class="btn" id="perm-cancel">Cancel</button>
-          <button type="submit" class="btn btn-primary">Save Permissions</button>
+          <button type="submit" class="btn btn-primary">Save Access</button>
         </div>
       </form>
     </div>

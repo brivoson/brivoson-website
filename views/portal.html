@@ -22,7 +22,7 @@
 
     <nav class="portal-nav">
       <a href="/portal" class="btn btn-sm btn-primary">Portal</a>
-      <a href="/wiki" id="nav-wiki-link" class="btn btn-sm">Wiki</a>
+      <a href="/wiki" id="nav-wiki-link" class="btn btn-sm hidden">Admin Wiki</a>
       <a href="/account" class="btn btn-sm">Account</a>
       <button type="button" id="logout-btn" class="btn btn-sm">Log out</button>
     </nav>
@@ -52,7 +52,6 @@
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <a id="proj-site-link" href="#" target="_blank" rel="noopener" class="btn btn-sm hidden">Visit Live Site ↗</a>
-          <a id="proj-wiki-link" href="#" class="btn btn-sm hidden">Project Wiki →</a>
         </div>
       </div>
 
@@ -60,6 +59,9 @@
       <div class="portal-tabs" role="tablist">
         <button type="button" class="portal-tab active" data-tab="analytics" role="tab" aria-selected="true">
           Analytics
+        </button>
+        <button type="button" class="portal-tab" data-tab="wiki" role="tab" aria-selected="false">
+          Wiki
         </button>
         <button type="button" class="portal-tab" data-tab="billing" role="tab" aria-selected="false">
           Billing &amp; Stripe <span class="tab-pill">Preview</span>
@@ -174,7 +176,80 @@
         </div>
       </section>
 
-      <!-- TAB 2: BILLING & STRIPE (STUBBED) -->
+      <!-- TAB 2: PROJECT WIKI -->
+      <section id="tab-wiki" class="portal-panel hidden">
+        <div id="pwiki-error" class="banner banner-err hidden"></div>
+        <div class="portal-wiki-grid">
+          <aside class="card portal-wiki-sidebar">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px;">
+              <strong style="font-size:0.98rem;">Project Docs</strong>
+              <button type="button" id="pwiki-new-btn" class="btn btn-sm btn-primary hidden">+ Page</button>
+            </div>
+            <div id="pwiki-sidebar-list">
+              <div class="muted" style="font-size:0.86rem;">Loading…</div>
+            </div>
+          </aside>
+
+          <div class="card portal-wiki-content">
+            <!-- Read View -->
+            <article id="pwiki-read-view" class="hidden">
+              <div class="wiki-toolbar">
+                <div id="pwiki-meta" class="muted" style="font-size:0.84rem;"></div>
+                <div style="display:flex;gap:8px;align-items:center;">
+                  <button type="button" id="pwiki-edit-btn" class="btn btn-sm btn-primary hidden">Edit Page</button>
+                  <button type="button" id="pwiki-delete-btn" class="btn btn-sm btn-danger hidden">Delete</button>
+                </div>
+              </div>
+              <div id="pwiki-body" class="wiki-body"></div>
+            </article>
+
+            <!-- Empty State -->
+            <div id="pwiki-empty-view" class="hidden">
+              <h2 style="margin-bottom:6px;">No wiki pages yet</h2>
+              <p class="muted">Documentation, onboarding notes, and guides for this project will appear here.</p>
+              <button type="button" id="pwiki-empty-new-btn" class="btn btn-primary hidden">+ Create First Page</button>
+            </div>
+
+            <!-- Edit / Create View -->
+            <section id="pwiki-edit-view" class="hidden">
+              <div class="wiki-toolbar">
+                <h2 style="margin:0;" id="pwiki-editor-heading">Edit Page</h2>
+                <div style="display:flex;gap:8px;">
+                  <button type="button" id="pwiki-preview-btn" class="btn btn-sm">Preview</button>
+                  <button type="button" id="pwiki-cancel-btn" class="btn btn-sm">Cancel</button>
+                  <button type="button" id="pwiki-save-btn" class="btn btn-sm btn-primary">Save Page</button>
+                </div>
+              </div>
+
+              <form id="pwiki-editor-form">
+                <div style="display:grid;grid-template-columns:2fr 1fr 100px;gap:12px;">
+                  <div class="field">
+                    <label for="pwiki-ed-title">Page Title</label>
+                    <input id="pwiki-ed-title" type="text" required />
+                  </div>
+                  <div class="field">
+                    <label for="pwiki-ed-category">Category</label>
+                    <input id="pwiki-ed-category" type="text" value="General" />
+                  </div>
+                  <div class="field">
+                    <label for="pwiki-ed-order">Order</label>
+                    <input id="pwiki-ed-order" type="number" value="100" />
+                  </div>
+                </div>
+
+                <div class="field" id="pwiki-ed-content-wrap">
+                  <label for="pwiki-ed-content">Content (Markdown)</label>
+                  <textarea id="pwiki-ed-content" rows="15" style="font-family:'JetBrains Mono',monospace;font-size:0.88rem;"></textarea>
+                </div>
+
+                <div id="pwiki-ed-preview" class="wiki-body hidden" style="padding:14px;border:1px solid var(--border);border-radius:8px;background:var(--bg);min-height:240px;"></div>
+              </form>
+            </section>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: BILLING & STRIPE (STUBBED) -->
       <section id="tab-billing" class="portal-panel hidden">
         <div class="card">
           <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;">

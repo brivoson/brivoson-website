@@ -281,7 +281,7 @@ table.data-table th {
 /* Wiki layout */
 .wiki-shell {
   display: grid;
-  grid-template-columns: 270px 1fr;
+  grid-template-columns: 270px minmax(0, 1fr);
   min-height: calc(100vh - 58px);
 }
 .wiki-sidebar {
@@ -289,6 +289,7 @@ table.data-table th {
   border-right: 1px solid var(--border);
   padding: 18px 14px;
   overflow-y: auto;
+  min-width: 0;
 }
 .wiki-sidebar-section { margin-bottom: 18px; }
 .wiki-sidebar-cat {
@@ -315,6 +316,14 @@ table.data-table th {
   padding: 28px 36px 64px;
   max-width: 960px;
   width: 100%;
+  min-width: 0;
+}
+.wiki-body {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.wiki-body a {
+  overflow-wrap: anywhere;
 }
 .wiki-toolbar {
   display: flex;
@@ -343,6 +352,12 @@ table.data-table th {
   background: var(--surface);
   border: 1px solid var(--border);
   margin-bottom: 7px;
+  min-width: 0;
+}
+.wiki-body li.task-item > span:last-child {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: break-word;
 }
 .wiki-body .task-box {
   flex-shrink: 0;
@@ -455,9 +470,9 @@ table.data-table th {
 .grant-row select { width: auto; padding: 4px 8px; font-size: 0.84rem; }
 
 @media (max-width: 820px) {
-  .wiki-shell { grid-template-columns: 1fr; }
+  .wiki-shell { grid-template-columns: minmax(0, 1fr); }
   .wiki-sidebar { border-right: none; border-bottom: 1px solid var(--border); }
-  .wiki-main { padding: 20px 16px 48px; }
+  .wiki-main { padding: 20px 16px 48px; max-width: 100%; }
 }
 
 /* Client Portal (/portal) */
@@ -624,21 +639,23 @@ table.data-table th {
 
 .portal-wiki-grid {
   display: grid;
-  grid-template-columns: 250px 1fr;
+  grid-template-columns: 250px minmax(0, 1fr);
   gap: 18px;
   align-items: start;
 }
 .portal-wiki-sidebar {
   padding: 16px;
   margin-bottom: 0;
+  min-width: 0;
 }
 .portal-wiki-content {
   margin-bottom: 0;
   min-height: 360px;
+  min-width: 0;
 }
 
 @media (max-width: 820px) {
-  .portal-wiki-grid { grid-template-columns: 1fr; }
+  .portal-wiki-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 640px) {
@@ -654,16 +671,23 @@ table.data-table th {
   }
 
   .portal-header {
+    position: static;
     padding: 10px 14px;
-    gap: 10px;
+    gap: 8px;
   }
   .portal-header > div {
     width: 100%;
+    gap: 8px !important;
   }
   .portal-nav {
     width: 100%;
     gap: 6px;
   }
+  .wiki-body h1 { font-size: 1.55rem; }
+  .wiki-body h2 { font-size: 1.2rem; }
+  .wiki-body pre { font-size: 0.8rem; padding: 12px; }
+  .wiki-body th, .wiki-body td { padding: 8px 10px; font-size: 0.84rem; }
+  .wiki-body .table-wrap { max-width: 100%; }
   .header-switcher,
   .header-search {
     width: 100%;

@@ -3,9 +3,10 @@
 const $ = (s) => document.querySelector(s);
 
 let me = null;
-let myAccess = { spaces: [], pages: [] };
+let myAccess = { spaces: [], pages: [], projects: [] };
 let allSpaces = [];
 let allPages = [];
+let allProjects = [];
 let editingUserId = null;
 
 function esc(str) {
@@ -40,6 +41,30 @@ async function api(url, opts = {}) {
 }
 
 function renderMyAccess() {
+  const projGrid = $('#my-projects-grid');
+  if (projGrid) {
+    if (!myAccess.projects || !myAccess.projects.length) {
+      projGrid.innerHTML =
+        '<p class="muted" style="margin:0;">No client portal projects assigned to your account yet.</p>';
+    } else {
+      projGrid.innerHTML = myAccess.projects
+        .map(
+          (p) => `
+        <a class="space-card" href="/portal/${encodeURIComponent(p.slug)}">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <strong>${esc(p.name)}</strong>
+            <span class="badge badge-active">Portal</span>
+          </div>
+          <div class="muted" style="font-size:0.85rem;">${esc(p.domain || p.plan_label || `/portal/${p.slug}`)}</div>
+          <div class="muted" style="font-size:0.8rem;margin-top:auto;">
+            <code>/portal/${esc(p.slug)}</code> · Analytics &amp; Support
+          </div>
+        </a>`
+        )
+        .join('');
+    }
+  }
+
   const grid = $('#my-spaces-grid');
   if (!myAccess.spaces.length) {
     grid.innerHTML =
@@ -84,7 +109,34 @@ function renderMyAccess() {
   }
 }
 
-function buildGrantPickerHtml(prefix, spaces, pages, existingSpaceMap = new Map(), existingPageMap = new Map()) {
+function buildGrantPickerHtml(
+  prefix,
+  spaces,
+  pages,
+  projects = [],
+  existingSpaceMap = new Map(),
+  existingPageMap = new Map(),
+  existingProjectMap = new Map()
+) {
+  const projectHtml = projects.length
+    ? projects
+        .map((p) => {
+          const cur = existingProjectMap.get(p.slug);
+          return `
+        <div class="grant-row">
+          <label>
+            <input type="checkbox" data-${prefix}-project="${esc(p.slug)}" ${cur ? 'checked' : ''} />
+            <span><strong>${esc(p.name)}</strong>${p.domain ? ` <span class="muted">(${esc(p.domain)})</span>` : ''}</span>
+          </label>
+          <select data-${prefix}-project-role="${esc(p.slug)}">
+            <option value="member" ${cur !== 'owner' ? 'selected' : ''}>Client Member</option>
+            <option value="owner" ${cur === 'owner' ? 'selected' : ''}>Project Owner</option>
+          </select>
+        </div>`;
+        })
+        .join('')
+    : '<p class="muted" style="margin:0;">No client portal projects configured yet.</p>';
+
   const nonAdminSpaces = spaces.filter((s) => !s.is_admin_only);
   const spaceHtml = nonAdminSpaces.length
     ? nonAdminSpaces
@@ -125,10 +177,16 @@ function buildGrantPickerHtml(prefix, spaces, pages, existingSpaceMap = new Map(
         .join('')
     : '<p class="muted" style="margin:0;">No client wiki pages available yet.</p>';
 
-  return { spaceHtml, pageHtml };
+  return { projectHtml, spaceHtml, pageHtml };
 }
 
 function readGrantsFromContainer(container, prefix) {
+  const projectGrants = [];
+  container.querySelectorAll(`input[data-${prefix}-project]:checked`).forEach((cb) => {
+    const slug = cb.getAttribute(`data-${prefix}-project`);
+    const sel = container.querySelector(`select[data-${prefix}-project-role="${CSS.escape(slug)}"]`);
+    projectGrants.push({ project_slug: slug, role: sel ? sel.value : 'member' });
+  });
   const spaceGrants = [];
   container.querySelectorAll(`input[data-${prefix}-space]:checked`).forEach((cb) => {
     const slug = cb.getAttribute(`data-${prefix}-space`);
@@ -141,7 +199,7 @@ function readGrantsFromContainer(container, prefix) {
     const sel = container.querySelector(`select[data-${prefix}-page-access="${id}"]`);
     pageGrants.push({ page_id: id, access: sel ? sel.value : 'read' });
   });
-  return { spaceGrants, pageGrants };
+  return { projectGrants, spaceGrants, pageGrants };
 }
 
 async function loadAdminData() {
@@ -149,17 +207,20 @@ async function loadAdminData() {
   $('#admin-invites-section').classList.remove('hidden');
   $('#admin-users-section').classList.remove('hidden');
 
-  const [spaces, pages, users, invites] = await Promise.all([
+  const [spaces, pages, projects, users, invites] = await Promise.all([
     api('/api/wiki/spaces'),
     api('/api/wiki/all-pages'),
+    api('/api/portal/projects'),
     api('/api/auth/users'),
     api('/api/auth/invites'),
   ]);
   allSpaces = spaces;
   allPages = pages;
+  allProjects = projects;
 
   // Populate invite pickers
-  const { spaceHtml, pageHtml } = buildGrantPickerHtml('inv', allSpaces, allPages);
+  const { projectHtml, spaceHtml, pageHtml } = buildGrantPickerHtml('inv', allSpaces, allPages, allProjects);
+  $('#inv-projects-picker').innerHTML = projectHtml;
   $('#inv-spaces-picker').innerHTML = spaceHtml;
   $('#inv-pages-picker').innerHTML = pageHtml;
 
@@ -172,6 +233,7 @@ async function loadAdminData() {
       .map((inv) => {
         const url = `${location.origin}/login?invite=${encodeURIComponent(inv.token)}`;
         const grants = [
+          ...(inv.projectGrants || []).map((p) => `Portal: ${p.name}`),
           ...(inv.spaceGrants || []).map((s) => `${s.name} (${s.access})`),
           ...(inv.pageGrants || []).map((p) => `${p.space_name}/${p.title} (${p.access})`),
         ];
@@ -204,8 +266,9 @@ async function loadAdminData() {
       const isSelf = me && u.id === me.id;
       const grants =
         u.role === 'admin'
-          ? '<span class="muted">All spaces (Admin)</span>'
+          ? '<span class="muted">All projects &amp; spaces (Admin)</span>'
           : [
+              ...(u.projectGrants || []).map((p) => `<span class="badge badge-active">Portal: ${esc(p.project_name)}</span>`),
               ...(u.spaceGrants || []).map((s) => `<span class="badge badge-${esc(s.access)}">${esc(s.space_name)}: ${esc(s.access)}</span>`),
               ...(u.pageGrants || []).map((p) => `<span class="badge badge-${esc(p.access)}">${esc(p.space_slug)}/${esc(p.slug)}: ${esc(p.access)}</span>`),
             ].join(' ') || '<span class="muted">None</span>';
@@ -247,7 +310,7 @@ async function loadAdminData() {
 $('#invite-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   showBanner('');
-  const { spaceGrants, pageGrants } = readGrantsFromContainer($('#invite-form'), 'inv');
+  const { projectGrants, spaceGrants, pageGrants } = readGrantsFromContainer($('#invite-form'), 'inv');
   try {
     const created = await api('/api/auth/invites', {
       method: 'POST',
@@ -256,6 +319,7 @@ $('#invite-form').addEventListener('submit', async (e) => {
         username_hint: $('#inv-username').value.trim(),
         email: $('#inv-email').value.trim(),
         role: $('#inv-role').value,
+        projectGrants,
         spaceGrants,
         pageGrants,
       },
@@ -323,10 +387,12 @@ $('#users-table').addEventListener('click', async (e) => {
     const user = (window.__adminUsers || []).find((u) => u.id === uid);
     if (!user) return;
     editingUserId = uid;
-    $('#perm-modal-title').textContent = `Wiki Access — ${user.username}`;
+    $('#perm-modal-title').textContent = `Portal & Wiki Access — ${user.username}`;
     const spMap = new Map((user.spaceGrants || []).map((g) => [g.space_slug, g.access]));
     const pgMap = new Map((user.pageGrants || []).map((g) => [g.page_id, g.access]));
-    const { spaceHtml, pageHtml } = buildGrantPickerHtml('perm', allSpaces, allPages, spMap, pgMap);
+    const prMap = new Map((user.projectGrants || []).map((g) => [g.project_slug, g.role]));
+    const { projectHtml, spaceHtml, pageHtml } = buildGrantPickerHtml('perm', allSpaces, allPages, allProjects, spMap, pgMap, prMap);
+    $('#perm-projects-picker').innerHTML = projectHtml;
     $('#perm-spaces-picker').innerHTML = spaceHtml;
     $('#perm-pages-picker').innerHTML = pageHtml;
     $('#perm-modal').classList.remove('hidden');
@@ -338,11 +404,11 @@ $('#perm-cancel').addEventListener('click', () => $('#perm-modal').classList.add
 $('#perm-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   if (!editingUserId) return;
-  const { spaceGrants, pageGrants } = readGrantsFromContainer($('#perm-form'), 'perm');
+  const { projectGrants, spaceGrants, pageGrants } = readGrantsFromContainer($('#perm-form'), 'perm');
   try {
     await api(`/api/auth/users/${editingUserId}/permissions`, {
       method: 'PUT',
-      body: { spaceGrants, pageGrants },
+      body: { projectGrants, spaceGrants, pageGrants },
     });
     $('#perm-modal').classList.add('hidden');
     showBanner('Permissions updated.', 'ok');

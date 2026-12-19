@@ -28,6 +28,7 @@ function hydrateInvite(row) {
   if (!row) return null;
   const spaceGrants = parseJsonArray(row.space_grants_json);
   const pageGrants = parseJsonArray(row.page_grants_json);
+  const projectGrants = parseJsonArray(row.project_grants_json);
 
   const spaces = spaceGrants
     .map((g) => {
@@ -49,6 +50,15 @@ function hydrateInvite(row) {
     })
     .filter(Boolean);
 
+  const projects = projectGrants
+    .map((g) => {
+      const slug = typeof g === 'string' ? g : g && g.project_slug;
+      if (!slug) return null;
+      const pr = db.prepare('SELECT slug, name, domain FROM portal_projects WHERE slug = ?').get(slug);
+      return pr ? { project_slug: pr.slug, name: pr.name, domain: pr.domain, role: g.role === 'owner' ? 'owner' : 'member' } : null;
+    })
+    .filter(Boolean);
+
   const expired = new Date(row.expires_at.replace(' ', 'T') + 'Z').getTime() < Date.now();
   return {
     token: row.token,
@@ -58,6 +68,7 @@ function hydrateInvite(row) {
     role: row.role,
     spaceGrants: spaces,
     pageGrants: pages,
+    projectGrants: projects,
     used_by: row.used_by,
     used_at: row.used_at,
     expires_at: row.expires_at,
@@ -67,7 +78,7 @@ function hydrateInvite(row) {
   };
 }
 
-function applyGrantsToUser(userId, spaceGrants = [], pageGrants = []) {
+function applyGrantsToUser(userId, spaceGrants = [], pageGrants = [], projectGrants = []) {
   const insSpace = db.prepare(
     `INSERT INTO wiki_space_permissions (space_slug, user_id, access)
      VALUES (?, ?, ?)
@@ -77,6 +88,11 @@ function applyGrantsToUser(userId, spaceGrants = [], pageGrants = []) {
     `INSERT INTO wiki_page_permissions (page_id, user_id, access)
      VALUES (?, ?, ?)
      ON CONFLICT(page_id, user_id) DO UPDATE SET access = excluded.access`
+  );
+  const insProject = db.prepare(
+    `INSERT INTO portal_project_members (project_slug, user_id, role)
+     VALUES (?, ?, ?)
+     ON CONFLICT(project_slug, user_id) DO UPDATE SET role = excluded.role`
   );
 
   for (const g of spaceGrants) {
@@ -90,6 +106,13 @@ function applyGrantsToUser(userId, spaceGrants = [], pageGrants = []) {
     const exists = db.prepare('SELECT id FROM wiki_pages WHERE id = ?').get(Number(g.page_id));
     if (!exists) continue;
     insPage.run(Number(g.page_id), userId, g.access === 'write' ? 'write' : 'read');
+  }
+  for (const g of projectGrants) {
+    const slug = typeof g === 'string' ? g : g && g.project_slug;
+    if (!slug) continue;
+    const exists = db.prepare('SELECT slug FROM portal_projects WHERE slug = ?').get(slug);
+    if (!exists) continue;
+    insProject.run(slug, userId, g && g.role === 'owner' ? 'owner' : 'member');
   }
 }
 
@@ -107,6 +130,7 @@ router.get('/invite/:token', (req, res) => {
     role: invite.role,
     spaceGrants: invite.spaceGrants,
     pageGrants: invite.pageGrants,
+    projectGrants: invite.projectGrants,
     expires_at: invite.expires_at,
   });
 });
@@ -161,7 +185,8 @@ router.post('/register', (req, res) => {
       applyGrantsToUser(
         userId,
         parseJsonArray(inviteRow.space_grants_json),
-        parseJsonArray(inviteRow.page_grants_json)
+        parseJsonArray(inviteRow.page_grants_json),
+        parseJsonArray(inviteRow.project_grants_json)
       );
       db.prepare("UPDATE invite_tokens SET used_by = ?, used_at = datetime('now') WHERE token = ?").run(
         userId,
@@ -273,6 +298,14 @@ router.get('/users', requireAuth, requireAdmin, (_req, res) => {
     )
     .all();
 
+  const projectPerms = db
+    .prepare(
+      `SELECT m.user_id, m.project_slug, m.role, p.name AS project_name, p.domain
+       FROM portal_project_members m
+       JOIN portal_projects p ON p.slug = m.project_slug`
+    )
+    .all();
+
   const spacesByUser = new Map();
   for (const sp of spacePerms) {
     if (!spacesByUser.has(sp.user_id)) spacesByUser.set(sp.user_id, []);
@@ -283,12 +316,18 @@ router.get('/users', requireAuth, requireAdmin, (_req, res) => {
     if (!pagesByUser.has(pp.user_id)) pagesByUser.set(pp.user_id, []);
     pagesByUser.get(pp.user_id).push(pp);
   }
+  const projectsByUser = new Map();
+  for (const pr of projectPerms) {
+    if (!projectsByUser.has(pr.user_id)) projectsByUser.set(pr.user_id, []);
+    projectsByUser.get(pr.user_id).push(pr);
+  }
 
   res.json(
     users.map((u) => ({
       ...u,
       spaceGrants: spacesByUser.get(u.id) || [],
       pageGrants: pagesByUser.get(u.id) || [],
+      projectGrants: projectsByUser.get(u.id) || [],
     }))
   );
 });
@@ -333,16 +372,17 @@ router.delete('/users/:id', requireAuth, requireAdmin, (req, res) => {
   res.status(204).end();
 });
 
-// PUT /api/auth/users/:id/permissions — replace a user's space & page grants.
+// PUT /api/auth/users/:id/permissions — replace a user's space, page & portal project grants.
 router.put('/users/:id/permissions', requireAuth, requireAdmin, (req, res) => {
   const user = db.prepare('SELECT id FROM users WHERE id = ?').get(req.params.id);
   if (!user) return res.status(404).json({ error: 'user not found' });
 
-  const { spaceGrants = [], pageGrants = [] } = req.body || {};
+  const { spaceGrants = [], pageGrants = [], projectGrants = [] } = req.body || {};
   const tx = db.transaction(() => {
     db.prepare('DELETE FROM wiki_space_permissions WHERE user_id = ?').run(user.id);
     db.prepare('DELETE FROM wiki_page_permissions WHERE user_id = ?').run(user.id);
-    applyGrantsToUser(user.id, spaceGrants, pageGrants);
+    db.prepare('DELETE FROM portal_project_members WHERE user_id = ?').run(user.id);
+    applyGrantsToUser(user.id, spaceGrants, pageGrants, projectGrants);
   });
   tx();
 
@@ -364,6 +404,7 @@ router.post('/invites', requireAuth, requireAdmin, (req, res) => {
     role = 'customer',
     spaceGrants = [],
     pageGrants = [],
+    projectGrants = [],
     expiresInDays = 14,
   } = req.body || {};
 
@@ -383,10 +424,17 @@ router.post('/invites', requireAuth, requireAdmin, (req, res) => {
         .map((g) => ({ page_id: Number(g.page_id), access: g.access === 'write' ? 'write' : 'read' }))
     : [];
 
+  const cleanProjects = Array.isArray(projectGrants)
+    ? projectGrants
+        .map((g) => (typeof g === 'string' ? { project_slug: g, role: 'member' } : g))
+        .filter((g) => g && g.project_slug)
+        .map((g) => ({ project_slug: String(g.project_slug), role: g.role === 'owner' ? 'owner' : 'member' }))
+    : [];
+
   db.prepare(
     `INSERT INTO invite_tokens
-       (token, label, email, username_hint, role, space_grants_json, page_grants_json, created_by, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now', '+' || ? || ' days'))`
+       (token, label, email, username_hint, role, space_grants_json, page_grants_json, project_grants_json, created_by, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', '+' || ? || ' days'))`
   ).run(
     token,
     String(label || '').trim(),
@@ -395,6 +443,7 @@ router.post('/invites', requireAuth, requireAdmin, (req, res) => {
     safeRole,
     JSON.stringify(cleanSpaces),
     JSON.stringify(cleanPages),
+    JSON.stringify(cleanProjects),
     req.user.id,
     days
   );

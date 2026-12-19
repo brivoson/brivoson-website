@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Client Portal | Brivoson</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/portal.css" />
+</head>
+<body>
+  <header class="portal-header">
+    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+      <a href="/portal" class="portal-brand">
+        <img src="/favicon.svg" alt="" width="28" height="28" />
+        <span>Brivoson Portal</span>
+      </a>
+      <select id="project-switcher" class="hidden" style="width:auto;min-width:210px;padding:6px 10px;font-size:0.88rem;"></select>
+    </div>
+
+    <nav class="portal-nav">
+      <a href="/portal" class="btn btn-sm btn-primary">Portal</a>
+      <a href="/wiki" id="nav-wiki-link" class="btn btn-sm">Wiki</a>
+      <a href="/account" class="btn btn-sm">Account</a>
+      <button type="button" id="logout-btn" class="btn btn-sm">Log out</button>
+    </nav>
+  </header>
+
+  <main class="portal-container">
+    <div id="portal-banner" class="banner hidden"></div>
+
+    <!-- Empty state when no projects are assigned -->
+    <section id="no-projects-card" class="card hidden">
+      <h2>Welcome to your Brivoson Client Portal</h2>
+      <p class="muted">
+        No projects are linked to your account yet. If you were recently invited, an administrator will assign your project shortly — or email <a href="mailto:phil@brivoson.com">phil@brivoson.com</a>.
+      </p>
+      <a href="/account" class="btn btn-sm">View Account &amp; Wikis →</a>
+    </section>
+
+    <!-- Main Project Workspace -->
+    <div id="portal-workspace" class="hidden">
+      <div class="portal-hero-row">
+        <div>
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px;">
+            <h1 id="proj-title" style="margin:0;">Project</h1>
+            <span id="proj-plan-badge" class="badge badge-admin"></span>
+          </div>
+          <p class="muted" id="proj-subtitle" style="margin:0;"></p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <a id="proj-site-link" href="#" target="_blank" rel="noopener" class="btn btn-sm hidden">Visit Live Site ↗</a>
+          <a id="proj-wiki-link" href="#" class="btn btn-sm hidden">Project Wiki →</a>
+        </div>
+      </div>
+
+      <!-- Portal Section Tabs -->
+      <div class="portal-tabs" role="tablist">
+        <button type="button" class="portal-tab active" data-tab="analytics" role="tab" aria-selected="true">
+          Analytics
+        </button>
+        <button type="button" class="portal-tab" data-tab="billing" role="tab" aria-selected="false">
+          Billing &amp; Stripe <span class="tab-pill">Preview</span>
+        </button>
+        <button type="button" class="portal-tab" data-tab="tickets" role="tab" aria-selected="false">
+          Work Requests <span class="tab-pill">Preview</span>
+        </button>
+      </div>
+
+      <!-- TAB 1: ANALYTICS (LIVE UMAMI) -->
+      <section id="tab-analytics" class="portal-panel">
+        <div class="card">
+          <div class="an-toolbar">
+            <div>
+              <h2 style="margin:0 0 2px;">Website Traffic &amp; Performance</h2>
+              <p class="muted" id="an-updated" style="margin:0;font-size:0.84rem;">Privacy-friendly first-party analytics</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <select id="an-range" style="width:auto;padding:6px 10px;font-size:0.88rem;">
+                <option value="24h">Last 24 hours</option>
+                <option value="7d" selected>Last 7 days</option>
+                <option value="30d">Last 30 days</option>
+                <option value="90d">Last 90 days</option>
+              </select>
+              <button type="button" id="an-refresh" class="btn btn-sm">Refresh</button>
+            </div>
+          </div>
+
+          <div id="an-error" class="banner banner-err hidden"></div>
+
+          <!-- KPI Cards -->
+          <div id="an-kpis" class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label"><span class="live-dot"></span>Active Now</div>
+              <div class="kpi-value" id="kpi-active">—</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Pageviews</div>
+              <div class="kpi-value" id="kpi-pageviews">—</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Unique Visitors</div>
+              <div class="kpi-value" id="kpi-visitors">—</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Visits</div>
+              <div class="kpi-value" id="kpi-visits">—</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Bounce Rate</div>
+              <div class="kpi-value" id="kpi-bounce">—</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Avg. Visit Time</div>
+              <div class="kpi-value" id="kpi-duration">—</div>
+            </div>
+          </div>
+
+          <!-- Pageviews Bar Chart -->
+          <div style="margin-top:22px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+              <h3 style="margin:0;font-size:1.05rem;">Pageviews Over Time</h3>
+              <span class="muted" id="an-chart-subtitle" style="font-size:0.82rem;"></span>
+            </div>
+            <div id="an-chart" class="an-chart">
+              <div class="muted">Loading analytics…</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Breakdown Tables -->
+        <div class="an-breakdown-grid">
+          <div class="card">
+            <h3 style="margin-bottom:10px;">Top Pages</h3>
+            <div class="table-wrap">
+              <table class="data-table" id="an-pages">
+                <thead><tr><th>Page</th><th style="text-align:right;">Views</th></tr></thead>
+                <tbody><tr><td colspan="2" class="muted">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3 style="margin-bottom:10px;">Top Referrers</h3>
+            <div class="table-wrap">
+              <table class="data-table" id="an-referrers">
+                <thead><tr><th>Source</th><th style="text-align:right;">Visits</th></tr></thead>
+                <tbody><tr><td colspan="2" class="muted">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3 style="margin-bottom:10px;">Countries</h3>
+            <div class="table-wrap">
+              <table class="data-table" id="an-countries">
+                <thead><tr><th>Country</th><th style="text-align:right;">Visitors</th></tr></thead>
+                <tbody><tr><td colspan="2" class="muted">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3 style="margin-bottom:10px;">Browsers &amp; Devices</h3>
+            <div class="table-wrap">
+              <table class="data-table" id="an-tech">
+                <thead><tr><th>Client</th><th style="text-align:right;">Visitors</th></tr></thead>
+                <tbody><tr><td colspan="2" class="muted">Loading…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: BILLING & STRIPE (STUBBED) -->
+      <section id="tab-billing" class="portal-panel hidden">
+        <div class="card">
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
+                <h2 style="margin:0;">Billing &amp; Stripe Customer Portal</h2>
+                <span class="badge badge-pending">Coming Soon</span>
+              </div>
+              <p class="muted" style="margin:0;max-width:640px;">
+                Soon you will be able to manage your subscription, update payment methods, pay project invoices, and download PDF receipts directly through Stripe.
+              </p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="stub-stripe-btn" class="btn btn-primary">Open Stripe Billing Portal</button>
+            </div>
+          </div>
+
+          <div id="billing-stub-msg" class="banner banner-info hidden" style="margin-top:16px;margin-bottom:0;"></div>
+
+          <div class="card-grid" style="margin-top:20px;">
+            <div class="stub-tile">
+              <div class="kpi-label">Current Plan</div>
+              <strong id="billing-plan-name" style="font-size:1.05rem;">Managed Website &amp; Support</strong>
+              <span class="muted" style="font-size:0.84rem;">Hosting, SSL, uptime monitoring &amp; updates</span>
+            </div>
+            <div class="stub-tile">
+              <div class="kpi-label">Payment Method</div>
+              <strong style="font-size:1.05rem;">Not connected yet</strong>
+              <span class="muted" style="font-size:0.84rem;">Card &amp; ACH via Stripe Checkout / Portal</span>
+            </div>
+            <div class="stub-tile">
+              <div class="kpi-label">Invoices &amp; Receipts</div>
+              <strong style="font-size:1.05rem;">0 invoices</strong>
+              <span class="muted" style="font-size:0.84rem;">Automatic invoice history &amp; downloads</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: WORK REQUESTS / TICKETS (STUBBED) -->
+      <section id="tab-tickets" class="portal-panel hidden">
+        <div class="card">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+            <h2 style="margin:0;">Request Work &amp; Support Tickets</h2>
+            <span class="badge badge-pending">Coming Soon</span>
+          </div>
+          <p class="muted" style="margin-top:0;">
+            Need a copy update, new service added, bug fix, or feature quote? Submit a work request right here and track its status from submission to deployment.
+          </p>
+
+          <div id="ticket-stub-msg" class="banner banner-info hidden"></div>
+
+          <form id="stub-ticket-form" style="max-width:680px;">
+            <div class="field">
+              <label for="tk-title">Request Title</label>
+              <input id="tk-title" type="text" placeholder="e.g. Add AC Recharge to services list" required />
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;">
+              <div class="field">
+                <label for="tk-category">Category</label>
+                <select id="tk-category">
+                  <option value="content">Content / Copy Update</option>
+                  <option value="feature">New Feature / Page</option>
+                  <option value="bug">Bug Fix</option>
+                  <option value="seo">SEO / Analytics</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="tk-priority">Priority</label>
+                <select id="tk-priority">
+                  <option value="normal" selected>Normal</option>
+                  <option value="high">High (Time-sensitive)</option>
+                  <option value="low">Low / Nice to have</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="tk-desc">Details</label>
+              <textarea id="tk-desc" rows="4" placeholder="Describe what you'd like changed or added…" required></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary">Submit Work Request (Preview)</button>
+          </form>
+        </div>
+
+        <div class="card">
+          <h3 style="margin-bottom:10px;">Your Tickets</h3>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>Ticket</th><th>Category</th><th>Status</th><th>Updated</th></tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td colspan="4" class="muted">No work requests yet — live ticket tracking will appear here once enabled.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="/portal-app.js"></script>
+</body>
+</html>

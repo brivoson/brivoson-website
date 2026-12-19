@@ -17,6 +17,7 @@
       <span>Brivoson</span>
     </a>
     <nav class="portal-nav">
+      <a href="/portal" class="btn btn-sm">Portal</a>
       <a href="/wiki" class="btn btn-sm">Wiki</a>
       <a href="/account" class="btn btn-sm btn-primary">Account</a>
       <button type="button" id="logout-btn" class="btn btn-sm">Log out</button>
@@ -30,6 +31,15 @@
     </div>
 
     <div id="global-msg" class="banner hidden"></div>
+
+    <!-- Customer / User Accessible Portal Projects -->
+    <section class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+        <h2 style="margin:0;">Your Client Portal Projects</h2>
+        <a href="/portal" class="btn btn-sm btn-primary">Open Portal →</a>
+      </div>
+      <div id="my-projects-grid" class="card-grid"></div>
+    </section>
 
     <!-- Customer / User Accessible Wikis -->
     <section class="card">
@@ -71,6 +81,11 @@
               <option value="admin">Administrator (full access)</option>
             </select>
           </div>
+        </div>
+
+        <div class="field">
+          <label>Grant Access to Client Portal Projects (analytics, billing &amp; requests)</label>
+          <div id="inv-projects-picker"></div>
         </div>
 
         <div class="field">
@@ -150,6 +165,8 @@
         Assign full wiki spaces (e.g. <code>/wiki/salas</code>) or individual pages with Read or Write access.
       </p>
       <form id="perm-form">
+        <h3 style="font-size:1rem;margin-bottom:8px;">Client Portal Projects</h3>
+        <div id="perm-projects-picker" style="margin-bottom:16px;"></div>
         <h3 style="font-size:1rem;margin-bottom:8px;">Wiki Spaces</h3>
         <div id="perm-spaces-picker" style="margin-bottom:16px;"></div>
         <h3 style="font-size:1rem;margin-bottom:8px;">Individual Pages</h3>

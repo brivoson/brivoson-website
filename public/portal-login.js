@@ -33,7 +33,7 @@ $('#tab-register').addEventListener('click', () => setTab('register'));
 
 function safeNext(user) {
   if (nextUrl && nextUrl.startsWith('/') && !nextUrl.startsWith('//')) return nextUrl;
-  return user && user.role === 'admin' ? '/wiki' : '/account';
+  return '/portal';
 }
 
 async function apiJson(url, opts = {}) {
@@ -113,16 +113,19 @@ $('#register-form').addEventListener('submit', async (e) => {
       const banner = $('#invite-banner');
       banner.classList.remove('hidden');
       const grants = [];
+      for (const p of inv.projectGrants || []) {
+        grants.push(`${p.name} Portal`);
+      }
       for (const s of inv.spaceGrants || []) {
-        grants.push(`${s.name} (${s.access})`);
+        grants.push(`${s.name} Wiki (${s.access})`);
       }
       for (const p of inv.pageGrants || []) {
         grants.push(`${p.space_name} / ${p.title} (${p.access})`);
       }
       const grantSummary = grants.length ? ` Included access: ${grants.join(', ')}.` : '';
-      banner.textContent = `You've been invited to Brivoson${inv.label ? ` (${inv.label})` : ''}.${grantSummary} Create your account below to get started immediately.`;
+      banner.textContent = `You've been invited to Brivoson${inv.label ? ` (${inv.label})` : ''}.${grantSummary} Create your account below to access your portal immediately.`;
       $('#register-heading').textContent = 'Accept Your Brivoson Invite';
-      $('#register-subtext').textContent = 'Set your username and password below — your assigned wikis will be ready right away.';
+      $('#register-subtext').textContent = 'Set your username and password below — your client portal will be ready right away.';
       if (inv.username_hint && !$('#reg-username').value) $('#reg-username').value = inv.username_hint;
       if (inv.email) $('#reg-email').value = inv.email;
       if (inv.label && !$('#reg-display-name').value) $('#reg-display-name').value = inv.label;

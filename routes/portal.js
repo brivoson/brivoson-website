@@ -1,0 +1,262 @@
+const express = require('express');
+const { db } = require('../lib/db');
+const { requireAuth, requireAdmin, getUserProjects, canAccessProject } = require('../lib/auth');
+
+const router = express.Router();
+
+const UMAMI_URL = (process.env.UMAMI_URL || 'http://127.0.0.1:3040').replace(/\/+$/, '');
+const UMAMI_USER = process.env.UMAMI_USER || 'admin';
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,48}$/;
+
+const RANGE_MS = {
+  '24h': 24 * 3600 * 1000,
+  '7d': 7 * 86400 * 1000,
+  '30d': 30 * 86400 * 1000,
+  '90d': 90 * 86400 * 1000,
+};
+
+let cachedToken = null;
+let loginPromise = null;
+
+function parseRange(raw) {
+  const range = Object.prototype.hasOwnProperty.call(RANGE_MS, raw) ? raw : '7d';
+  const endAt = Date.now();
+  const startAt = endAt - RANGE_MS[range];
+  const unit = range === '24h' ? 'hour' : 'day';
+  return { range, startAt, endAt, unit };
+}
+
+function statVal(v) {
+  if (typeof v === 'number') return v;
+  if (v && typeof v === 'object' && typeof v.value === 'number') return v.value;
+  return 0;
+}
+
+function normalizeStats(raw) {
+  const pageviews = statVal(raw?.pageviews);
+  const visitors = statVal(raw?.visitors ?? raw?.uniques);
+  const visits = statVal(raw?.visits);
+  const bounces = statVal(raw?.bounces);
+  const totaltime = statVal(raw?.totaltime);
+  return {
+    pageviews,
+    visitors,
+    visits,
+    bounces,
+    totaltime,
+    bounceRate: visits > 0 ? Math.min(100, Math.round((bounces / visits) * 100)) : 0,
+    avgVisitSec: visits > 0 ? Math.round(totaltime / visits) : 0,
+  };
+}
+
+function normalizeActive(raw) {
+  if (typeof raw?.visitors === 'number') return raw.visitors;
+  if (Array.isArray(raw) && raw[0] && typeof raw[0].x === 'number') return raw[0].x;
+  return 0;
+}
+
+async function umamiLogin() {
+  const password = process.env.UMAMI_PASS;
+  if (!password) {
+    const err = new Error('Analytics backend is not configured yet (UMAMI_PASS missing).');
+    err.status = 503;
+    throw err;
+  }
+  if (loginPromise) return loginPromise;
+  loginPromise = (async () => {
+    const r = await fetch(`${UMAMI_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: UMAMI_USER, password }),
+    });
+    if (!r.ok) {
+      const err = new Error(`Umami login failed (${r.status})`);
+      err.status = 502;
+      throw err;
+    }
+    const j = await r.json();
+    cachedToken = j.token;
+    return cachedToken;
+  })();
+  try {
+    return await loginPromise;
+  } finally {
+    loginPromise = null;
+  }
+}
+
+async function umamiFetch(apiPath) {
+  let token = cachedToken || (await umamiLogin());
+  let r = await fetch(`${UMAMI_URL}${apiPath}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (r.status === 401) {
+    cachedToken = null;
+    token = await umamiLogin();
+    r = await fetch(`${UMAMI_URL}${apiPath}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  }
+  if (!r.ok) {
+    const body = await r.text().catch(() => '');
+    const err = new Error(`Umami ${apiPath} failed (${r.status}): ${body.slice(0, 200)}`);
+    err.status = 502;
+    throw err;
+  }
+  return r.json();
+}
+
+// GET /api/portal/projects — list projects accessible to the logged-in user.
+router.get('/projects', requireAuth, (req, res) => {
+  res.json(getUserProjects(req.user));
+});
+
+// POST /api/portal/projects — admin creates a client portal project.
+router.post('/projects', requireAuth, requireAdmin, (req, res) => {
+  const {
+    slug = '',
+    name = '',
+    domain = '',
+    umami_website_id = '',
+    wiki_space_slug = '',
+    plan_label = 'Managed Site & Support',
+  } = req.body || {};
+
+  const cleanSlug = String(slug).trim().toLowerCase();
+  const cleanName = String(name).trim();
+  const cleanDomain = String(domain).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  const cleanUmami = String(umami_website_id).trim();
+  const cleanWiki = String(wiki_space_slug).trim().toLowerCase();
+  const cleanPlan = String(plan_label || 'Managed Site & Support').trim();
+
+  if (!SLUG_RE.test(cleanSlug)) {
+    return res.status(400).json({ error: 'slug must be lowercase letters, digits, or hyphens (e.g. salas)' });
+  }
+  if (!cleanName) return res.status(400).json({ error: 'project name is required' });
+  if (cleanUmami && !UUID_RE.test(cleanUmami)) {
+    return res.status(400).json({ error: 'umami_website_id must be a valid UUID' });
+  }
+
+  const exists = db.prepare('SELECT slug FROM portal_projects WHERE slug = ?').get(cleanSlug);
+  if (exists) return res.status(409).json({ error: 'a project with that slug already exists' });
+
+  db.prepare(
+    `INSERT INTO portal_projects (slug, name, domain, umami_website_id, wiki_space_slug, plan_label)
+     VALUES (?, ?, ?, ?, ?, ?)`
+  ).run(cleanSlug, cleanName, cleanDomain, cleanUmami, cleanWiki, cleanPlan);
+
+  res.status(201).json(db.prepare('SELECT * FROM portal_projects WHERE slug = ?').get(cleanSlug));
+});
+
+// PATCH /api/portal/projects/:slug — admin updates a project.
+router.patch('/projects/:slug', requireAuth, requireAdmin, (req, res) => {
+  const existing = db.prepare('SELECT * FROM portal_projects WHERE slug = ?').get(req.params.slug);
+  if (!existing) return res.status(404).json({ error: 'project not found' });
+
+  const { name, domain, umami_website_id, wiki_space_slug, plan_label, stripe_customer_id } = req.body || {};
+  if (umami_website_id !== undefined && umami_website_id !== '' && !UUID_RE.test(String(umami_website_id).trim())) {
+    return res.status(400).json({ error: 'umami_website_id must be a valid UUID' });
+  }
+
+  db.prepare(
+    `UPDATE portal_projects
+     SET name = ?, domain = ?, umami_website_id = ?, wiki_space_slug = ?, plan_label = ?, stripe_customer_id = ?
+     WHERE slug = ?`
+  ).run(
+    name !== undefined ? String(name).trim() || existing.name : existing.name,
+    domain !== undefined ? String(domain).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '') : existing.domain,
+    umami_website_id !== undefined ? String(umami_website_id).trim() : existing.umami_website_id,
+    wiki_space_slug !== undefined ? String(wiki_space_slug).trim().toLowerCase() : existing.wiki_space_slug,
+    plan_label !== undefined ? String(plan_label).trim() : existing.plan_label,
+    stripe_customer_id !== undefined ? String(stripe_customer_id).trim() : existing.stripe_customer_id,
+    existing.slug
+  );
+
+  res.json(db.prepare('SELECT * FROM portal_projects WHERE slug = ?').get(existing.slug));
+});
+
+// DELETE /api/portal/projects/:slug — admin removes a project.
+router.delete('/projects/:slug', requireAuth, requireAdmin, (req, res) => {
+  const existing = db.prepare('SELECT slug FROM portal_projects WHERE slug = ?').get(req.params.slug);
+  if (!existing) return res.status(404).json({ error: 'project not found' });
+  db.prepare('DELETE FROM portal_projects WHERE slug = ?').run(existing.slug);
+  res.status(204).end();
+});
+
+// GET /api/portal/projects/:slug/analytics — live Umami analytics for an authorized project.
+router.get('/projects/:slug/analytics', requireAuth, async (req, res) => {
+  const project = canAccessProject(req.user, req.params.slug);
+  if (!project) return res.status(403).json({ error: 'you do not have access to this project' });
+  if (!project.umami_website_id || !UUID_RE.test(project.umami_website_id)) {
+    return res.status(404).json({ error: 'analytics is not linked to this project yet' });
+  }
+
+  try {
+    const id = project.umami_website_id;
+    const { range, startAt, endAt, unit } = parseRange(req.query.range);
+    const qs = `startAt=${startAt}&endAt=${endAt}`;
+
+    const [rawStats, rawActive, pvRes, pages, referrers, countries, browsers, devices] = await Promise.all([
+      umamiFetch(`/api/websites/${id}/stats?${qs}`),
+      umamiFetch(`/api/websites/${id}/active`),
+      umamiFetch(`/api/websites/${id}/pageviews?${qs}&unit=${unit}&timezone=UTC`),
+      umamiFetch(`/api/websites/${id}/metrics?${qs}&type=path&limit=15`),
+      umamiFetch(`/api/websites/${id}/metrics?${qs}&type=referrer&limit=15`),
+      umamiFetch(`/api/websites/${id}/metrics?${qs}&type=country&limit=15`),
+      umamiFetch(`/api/websites/${id}/metrics?${qs}&type=browser&limit=10`),
+      umamiFetch(`/api/websites/${id}/metrics?${qs}&type=device&limit=10`),
+    ]);
+
+    res.json({
+      project: { slug: project.slug, name: project.name, domain: project.domain },
+      range,
+      unit,
+      stats: normalizeStats(rawStats),
+      active: normalizeActive(rawActive),
+      pageviews: Array.isArray(pvRes?.pageviews) ? pvRes.pageviews : [],
+      sessions: Array.isArray(pvRes?.sessions) ? pvRes.sessions : [],
+      pages: Array.isArray(pages) ? pages : [],
+      referrers: Array.isArray(referrers) ? referrers : [],
+      countries: Array.isArray(countries) ? countries : [],
+      browsers: Array.isArray(browsers) ? browsers : [],
+      devices: Array.isArray(devices) ? devices : [],
+    });
+  } catch (err) {
+    res.status(err.status || 500).json({ error: err.message || 'Unable to load analytics right now.' });
+  }
+});
+
+// --- Stubbed Billing (Stripe Customer Portal) ---
+router.post('/projects/:slug/billing/portal-session', requireAuth, (req, res) => {
+  const project = canAccessProject(req.user, req.params.slug);
+  if (!project) return res.status(403).json({ error: 'you do not have access to this project' });
+  res.json({
+    stub: true,
+    status: 'coming_soon',
+    message: 'Stripe Billing Portal integration is coming soon. Contact phil@brivoson.com for billing or invoice requests in the meantime.',
+  });
+});
+
+// --- Stubbed Work Request Tickets ---
+router.get('/projects/:slug/tickets', requireAuth, (req, res) => {
+  const project = canAccessProject(req.user, req.params.slug);
+  if (!project) return res.status(403).json({ error: 'you do not have access to this project' });
+  res.json({
+    stub: true,
+    status: 'coming_soon',
+    tickets: [],
+  });
+});
+
+router.post('/projects/:slug/tickets', requireAuth, (req, res) => {
+  const project = canAccessProject(req.user, req.params.slug);
+  if (!project) return res.status(403).json({ error: 'you do not have access to this project' });
+  res.json({
+    stub: true,
+    status: 'coming_soon',
+    message: 'Work request tickets are coming soon. For urgent changes right now, email phil@brivoson.com.',
+  });
+});
+
+module.exports = router;

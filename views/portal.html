@@ -22,6 +22,7 @@
 
     <nav class="portal-nav">
       <a href="/portal" class="btn btn-sm btn-primary">Portal</a>
+      <a href="/portal/admin" id="nav-portal-admin-link" class="btn btn-sm hidden">Portal Admin</a>
       <a href="/wiki" id="nav-wiki-link" class="btn btn-sm hidden">Admin Wiki</a>
       <a href="/account" class="btn btn-sm">Account</a>
       <button type="button" id="logout-btn" class="btn btn-sm">Log out</button>
@@ -29,6 +30,14 @@
   </header>
 
   <main class="portal-container">
+    <div id="client-preview-bar" class="banner banner-info hidden" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+      <span id="client-preview-text">Client Preview Mode — viewing this project as a client sees it.</span>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" id="exit-client-preview-btn" class="btn btn-sm btn-primary">Exit Client Preview</button>
+        <a href="/portal/admin" class="btn btn-sm">← Portal Admin</a>
+      </div>
+    </div>
+
     <div id="portal-banner" class="banner hidden"></div>
 
     <!-- Empty state when no projects are assigned -->
@@ -51,6 +60,7 @@
           <p class="muted" id="proj-subtitle" style="margin:0;"></p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button type="button" id="enter-client-preview-btn" class="btn btn-sm hidden">View as Client</button>
           <a id="proj-site-link" href="#" target="_blank" rel="noopener" class="btn btn-sm hidden">Visit Live Site ↗</a>
         </div>
       </div>

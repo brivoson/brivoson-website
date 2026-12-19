@@ -23,6 +23,7 @@ const VERSIONED_ASSETS = [
   'portal-account.js',
   'portal-wiki.js',
   'portal-app.js',
+  'portal-admin.js',
 ];
 // Single source of truth for pages: clean route -> template in views/ (not publicly served).
 const PAGES = [
@@ -166,8 +167,17 @@ function createApp(overrides = {}) {
 
   // Protected portal & wiki routes (server-side auth check before serving HTML).
   const portalHtml = injectAssetVersions(fs.readFileSync(path.join(viewsDir, 'portal.html'), 'utf8'), assetHashes);
+  const portalAdminHtml = injectAssetVersions(fs.readFileSync(path.join(viewsDir, 'portal-admin.html'), 'utf8'), assetHashes);
   const accountHtml = injectAssetVersions(fs.readFileSync(path.join(viewsDir, 'account.html'), 'utf8'), assetHashes);
   const wikiHtml = injectAssetVersions(fs.readFileSync(path.join(viewsDir, 'wiki.html'), 'utf8'), assetHashes);
+
+  app.get('/portal/admin', (req, res) => {
+    const user = sessionUser(req.cookies && req.cookies[SESSION_COOKIE]);
+    if (!user) return res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
+    if (user.role !== 'admin') return res.redirect(302, '/portal');
+    res.set('Cache-Control', 'no-cache, must-revalidate');
+    res.type('html').send(portalAdminHtml);
+  });
 
   app.get(['/portal', '/portal/:slug'], (req, res) => {
     const user = sessionUser(req.cookies && req.cookies[SESSION_COOKIE]);

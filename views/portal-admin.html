@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Portal Admin — Client Projects | Brivoson</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/portal.css" />
+</head>
+<body>
+  <header class="portal-header">
+    <a href="/portal/admin" class="portal-brand">
+      <img src="/favicon.svg" alt="" width="28" height="28" />
+      <span>Brivoson Portal Admin</span>
+    </a>
+    <nav class="portal-nav">
+      <a href="/portal" class="btn btn-sm">Portal</a>
+      <a href="/portal/admin" class="btn btn-sm btn-primary">Portal Admin</a>
+      <a href="/wiki" class="btn btn-sm">Admin Wiki</a>
+      <a href="/account" class="btn btn-sm">Account</a>
+      <button type="button" id="logout-btn" class="btn btn-sm">Log out</button>
+    </nav>
+  </header>
+
+  <main class="portal-container">
+    <div class="portal-hero-row">
+      <div>
+        <h1 style="margin-bottom:4px;">Client Projects</h1>
+        <p class="muted" id="admin-subtitle" style="margin:0;">
+          Manage all Brivoson client portals, browse any project as an admin, or preview exactly what your client sees.
+        </p>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <a href="/account" class="btn btn-sm">Invite Client →</a>
+        <button type="button" id="new-project-btn" class="btn btn-sm btn-primary">+ New Project</button>
+      </div>
+    </div>
+
+    <div id="admin-msg" class="banner hidden"></div>
+
+    <!-- Projects List -->
+    <div id="projects-grid" class="card-grid" style="grid-template-columns:repeat(auto-fill,minmax(340px,1fr));">
+      <div class="card"><span class="muted">Loading projects…</span></div>
+    </div>
+  </main>
+
+  <!-- Create / Edit Project Modal -->
+  <div id="project-modal" class="modal-backdrop hidden">
+    <div class="modal-box">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <h2 style="margin:0;" id="proj-modal-title">New Client Project</h2>
+        <button type="button" class="btn btn-sm" id="proj-modal-close">✕</button>
+      </div>
+      <form id="project-form">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div class="field">
+            <label for="pf-name">Project / Client Name</label>
+            <input id="pf-name" type="text" placeholder="e.g. Salas Mobile Mechanic" required />
+          </div>
+          <div class="field">
+            <label for="pf-slug">URL Slug (lowercase)</label>
+            <input id="pf-slug" type="text" placeholder="e.g. salas" required />
+          </div>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
+          <div class="field">
+            <label for="pf-domain">Live Domain</label>
+            <input id="pf-domain" type="text" placeholder="e.g. salasmobilemechanic.com" />
+          </div>
+          <div class="field">
+            <label for="pf-plan">Plan Label</label>
+            <input id="pf-plan" type="text" value="Managed Website & Support" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="pf-umami">Umami Website ID (UUID, optional)</label>
+          <input id="pf-umami" type="text" placeholder="e.g. 816979c3-cfe7-4632-a9bb-50e8e639d09b" />
+        </div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px;">
+          <button type="button" class="btn" id="proj-modal-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="proj-modal-submit">Create Project</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/portal-admin.js"></script>
+</body>
+</html>

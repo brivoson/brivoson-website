@@ -349,6 +349,8 @@ $('#logout-btn').addEventListener('click', async () => {
     if (me.role === 'admin') {
       const navWiki = $('#nav-wiki-link');
       if (navWiki) navWiki.classList.remove('hidden');
+      const navPortalAdmin = $('#nav-portal-admin-link');
+      if (navPortalAdmin) navPortalAdmin.classList.remove('hidden');
     }
     $('#welcome-heading').textContent = me.display_name ? `Welcome, ${me.display_name}` : `Welcome, ${me.username}`;
     $('#whoami-line').innerHTML = `Signed in as <strong>${esc(me.username)}</strong>${me.email ? ` (${esc(me.email)})` : ''} · <span class="badge badge-${esc(me.role)}">${esc(me.role)}</span>`;

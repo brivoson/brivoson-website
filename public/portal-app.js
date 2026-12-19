@@ -6,6 +6,7 @@ let me = null;
 let myAccess = { spaces: [], pages: [], projects: [] };
 let projects = [];
 let currentProject = null;
+let clientPreview = new URLSearchParams(location.search).get('preview') === 'client';
 
 // Project Wiki state
 let wikiPages = [];
@@ -182,6 +183,49 @@ async function api(url, opts = {}) {
   return data;
 }
 
+function effectiveWikiCanEdit() {
+  return wikiCanEdit && !clientPreview;
+}
+
+function applyAdminChrome() {
+  const isAdmin = Boolean(me && me.role === 'admin');
+  const showAdminControls = isAdmin && !clientPreview;
+
+  $('#nav-portal-admin-link').classList.toggle('hidden', !showAdminControls);
+  $('#nav-wiki-link').classList.toggle('hidden', !showAdminControls);
+  $('#enter-client-preview-btn').classList.toggle('hidden', !showAdminControls);
+
+  const previewBar = $('#client-preview-bar');
+  if (isAdmin && clientPreview) {
+    previewBar.classList.remove('hidden');
+    if (currentProject) {
+      $('#client-preview-text').textContent = `Client Preview Mode — viewing ${currentProject.name} as a client sees it.`;
+    }
+  } else {
+    previewBar.classList.add('hidden');
+  }
+
+  const switcher = $('#project-switcher');
+  if (projects.length > 1 && !clientPreview) {
+    switcher.classList.remove('hidden');
+  } else if (isAdmin && !clientPreview && projects.length >= 1) {
+    switcher.classList.remove('hidden');
+  } else {
+    switcher.classList.add('hidden');
+  }
+
+  // Update wiki edit buttons when toggling preview mode
+  const canEditNow = effectiveWikiCanEdit();
+  $('#pwiki-new-btn').classList.toggle('hidden', !canEditNow);
+  $('#pwiki-empty-new-btn').classList.toggle('hidden', !canEditNow);
+  $('#pwiki-edit-btn').classList.toggle('hidden', !canEditNow);
+  $('#pwiki-delete-btn').classList.toggle('hidden', !canEditNow);
+  if (!canEditNow && wikiEditorMode) {
+    wikiEditorMode = null;
+    if (currentWikiPage) showWikiView('read');
+    else showWikiView('empty');
+  }
+}
 function setActiveTab(tabName) {
   document.querySelectorAll('.portal-tab').forEach((btn) => {
     const active = btn.dataset.tab === tabName;
@@ -344,8 +388,8 @@ async function openWikiPage(pageSlug) {
     renderWikiSidebar();
     $('#pwiki-meta').textContent = `${page.category || 'General'} · Updated ${page.updated_at || ''} by ${page.updated_by || 'system'}`;
     $('#pwiki-body').innerHTML = renderMarkdown(page.content);
-    $('#pwiki-edit-btn').classList.toggle('hidden', !wikiCanEdit);
-    $('#pwiki-delete-btn').classList.toggle('hidden', !wikiCanEdit);
+    $('#pwiki-edit-btn').classList.toggle('hidden', !effectiveWikiCanEdit());
+    $('#pwiki-delete-btn').classList.toggle('hidden', !effectiveWikiCanEdit());
     showWikiView('read');
   } catch (err) {
     showWikiError(err.message);
@@ -387,8 +431,8 @@ async function loadProjectWiki(preferSlug = '') {
     wikiPages = res.pages || [];
     wikiCanEdit = Boolean(res.can_edit);
 
-    $('#pwiki-new-btn').classList.toggle('hidden', !wikiCanEdit);
-    $('#pwiki-empty-new-btn').classList.toggle('hidden', !wikiCanEdit);
+    $('#pwiki-new-btn').classList.toggle('hidden', !effectiveWikiCanEdit());
+    $('#pwiki-empty-new-btn').classList.toggle('hidden', !effectiveWikiCanEdit());
 
     renderWikiSidebar();
     if (!wikiPages.length) {
@@ -483,8 +527,8 @@ function selectProject(slug) {
   if (!proj) return;
   currentProject = proj;
 
-  const targetPath = `/portal/${encodeURIComponent(proj.slug)}`;
-  if (location.pathname !== targetPath) {
+  const targetPath = `/portal/${encodeURIComponent(proj.slug)}${clientPreview ? '?preview=client' : ''}`;
+  if (location.pathname + location.search !== targetPath) {
     history.replaceState(null, '', targetPath);
   }
 
@@ -492,8 +536,10 @@ function selectProject(slug) {
   $('#proj-title').textContent = proj.name;
   $('#proj-plan-badge').textContent = proj.plan_label || 'Client Project';
   $('#proj-subtitle').textContent = proj.domain
-    ? `${proj.domain} · Signed in as ${me.display_name || me.username}`
-    : `Signed in as ${me.display_name || me.username}`;
+    ? `${proj.domain} · ${clientPreview ? 'Client Preview' : `Signed in as ${me.display_name || me.username}`}`
+    : clientPreview
+      ? 'Client Preview'
+      : `Signed in as ${me.display_name || me.username}`;
 
   const siteLink = $('#proj-site-link');
   if (proj.domain) {
@@ -507,12 +553,34 @@ function selectProject(slug) {
   $('#billing-stub-msg').classList.add('hidden');
   $('#ticket-stub-msg').classList.add('hidden');
 
+  applyAdminChrome();
   loadAnalytics();
   loadProjectWiki();
 }
 
 $('#project-switcher').addEventListener('change', (e) => {
   selectProject(e.target.value);
+});
+
+$('#enter-client-preview-btn').addEventListener('click', () => {
+  if (!me || me.role !== 'admin') return;
+  clientPreview = true;
+  if (currentProject) {
+    history.replaceState(null, '', `/portal/${encodeURIComponent(currentProject.slug)}?preview=client`);
+    $('#proj-subtitle').textContent = currentProject.domain ? `${currentProject.domain} · Client Preview` : 'Client Preview';
+  }
+  applyAdminChrome();
+});
+
+$('#exit-client-preview-btn').addEventListener('click', () => {
+  clientPreview = false;
+  if (currentProject) {
+    history.replaceState(null, '', `/portal/${encodeURIComponent(currentProject.slug)}`);
+    $('#proj-subtitle').textContent = currentProject.domain
+      ? `${currentProject.domain} · Signed in as ${me.display_name || me.username}`
+      : `Signed in as ${me.display_name || me.username}`;
+  }
+  applyAdminChrome();
 });
 
 $('#an-range').addEventListener('change', loadAnalytics);
@@ -568,11 +636,12 @@ $('#logout-btn').addEventListener('click', async () => {
     myAccess = res.access || { spaces: [], pages: [], projects: [] };
     projects = myAccess.projects || [];
 
-    if (me.role === 'admin') {
-      $('#nav-wiki-link').classList.remove('hidden');
+    if (me.role !== 'admin') {
+      clientPreview = false;
     }
 
     if (!projects.length) {
+      applyAdminChrome();
       $('#no-projects-card').classList.remove('hidden');
       return;
     }
@@ -584,7 +653,6 @@ $('#logout-btn').addEventListener('click', async () => {
       switcher.innerHTML = projects
         .map((p) => `<option value="${esc(p.slug)}">${esc(p.name)}${p.domain ? ` (${esc(p.domain)})` : ''}</option>`)
         .join('');
-      switcher.classList.remove('hidden');
     }
 
     const match = location.pathname.match(/^\/portal\/([^/]+)/);

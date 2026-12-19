@@ -125,6 +125,41 @@ router.get('/projects', requireAuth, (req, res) => {
   res.json(getUserProjects(req.user));
 });
 
+// GET /api/portal/admin/projects — admin overview of all projects with member & wiki counts.
+router.get('/admin/projects', requireAuth, requireAdmin, (_req, res) => {
+  const projects = db
+    .prepare(
+      `SELECT p.*,
+              (SELECT COUNT(*) FROM portal_wiki_pages w WHERE w.project_slug = p.slug) AS wiki_page_count,
+              (SELECT COUNT(*) FROM portal_project_members m WHERE m.project_slug = p.slug) AS member_count
+       FROM portal_projects p
+       ORDER BY p.name COLLATE NOCASE`
+    )
+    .all();
+
+  const members = db
+    .prepare(
+      `SELECT m.project_slug, m.role, u.id, u.username, u.display_name, u.email, u.status
+       FROM portal_project_members m
+       JOIN users u ON u.id = m.user_id
+       ORDER BY u.username COLLATE NOCASE`
+    )
+    .all();
+
+  const membersByProject = new Map();
+  for (const m of members) {
+    if (!membersByProject.has(m.project_slug)) membersByProject.set(m.project_slug, []);
+    membersByProject.get(m.project_slug).push(m);
+  }
+
+  res.json(
+    projects.map((p) => ({
+      ...p,
+      members: membersByProject.get(p.slug) || [],
+    }))
+  );
+});
+
 // POST /api/portal/projects — admin creates a client portal project.
 router.post('/projects', requireAuth, requireAdmin, (req, res) => {
   const {
@@ -143,8 +178,8 @@ router.post('/projects', requireAuth, requireAdmin, (req, res) => {
   const cleanWiki = String(wiki_space_slug).trim().toLowerCase();
   const cleanPlan = String(plan_label || 'Managed Site & Support').trim();
 
-  if (!SLUG_RE.test(cleanSlug)) {
-    return res.status(400).json({ error: 'slug must be lowercase letters, digits, or hyphens (e.g. salas)' });
+  if (!SLUG_RE.test(cleanSlug) || cleanSlug === 'admin') {
+    return res.status(400).json({ error: 'slug must be lowercase letters, digits, or hyphens (e.g. salas) and cannot be "admin"' });
   }
   if (!cleanName) return res.status(400).json({ error: 'project name is required' });
   if (cleanUmami && !UUID_RE.test(cleanUmami)) {

@@ -2,7 +2,9 @@
 
 const $ = (s) => document.querySelector(s);
 
-let me = null;
+const BASE_PATH = '/portal/admin/wiki';
+const API_BASE = '/api/portal/admin/wiki';
+
 let spaces = [];
 let currentSpace = null;
 let spacePages = [];
@@ -37,23 +39,18 @@ function renderMarkdown(md) {
     };
 
     let s = esc(line);
-    // 1. Inline code (stash first so URLs/asterisks inside code are never touched)
     s = s.replace(/`([^`]+)`/g, (_m, code) => stash(`<code>${code}</code>`));
-    // 2. Markdown links [label](url)
     s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)/g, (_m, label, href) =>
       stash(`<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`)
     );
-    // 3. Bare URLs
     s = s.replace(/(https?:\/\/[^\s<)]+)/g, (_m, url) => {
       const clean = url.replace(/[.,;:!?]+$/, '');
       const trail = url.slice(clean.length);
       return stash(`<a href="${clean}" target="_blank" rel="noopener noreferrer">${clean}</a>`) + trail;
     });
-    // 4. Bold, italic, strikethrough
     s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
     s = s.replace(/\*([^*]+)\*/g, '<em>$1</em>');
     s = s.replace(/~~([^~]+)~~/g, '<del>$1</del>');
-    // 5. Restore stashed inline HTML
     s = s.replace(/@@TOK_(\d+)@@/g, (_m, i) => tokens[Number(i)]);
     return s;
   };
@@ -69,7 +66,7 @@ function renderMarkdown(md) {
 
   const lines = text.split('\n');
   const out = [];
-  let listType = null; // 'ul' | 'ol' | 'task'
+  let listType = null;
 
   const closeLists = () => {
     if (listType === 'ul' || listType === 'task') out.push('</ul>');
@@ -83,22 +80,20 @@ function renderMarkdown(md) {
 
     if (/^@@CODEBLOCK_(\d+)@@$/.test(trimmed)) {
       closeLists();
-      const idx = Number(trimmed.match(/\d+/)[0]);
-      out.push(codeBlocks[idx]);
+      out.push(codeBlocks[Number(trimmed.match(/\d+/)[0])]);
       continue;
     }
     if (!trimmed) {
       closeLists();
       continue;
     }
-    // GFM Table: header row + separator row
     if (trimmed.includes('|') && i + 1 < lines.length && isTableSep(lines[i + 1])) {
       closeLists();
       const headers = splitTableRow(trimmed);
       let html = '<div class="table-wrap"><table><thead><tr>';
       for (const h of headers) html += `<th>${inline(h)}</th>`;
       html += '</tr></thead><tbody>';
-      i += 2; // skip header and separator
+      i += 2;
       while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
         const cells = splitTableRow(lines[i]);
         html += '<tr>';
@@ -108,7 +103,7 @@ function renderMarkdown(md) {
         html += '</tr>';
         i++;
       }
-      i--; // step back so outer loop increments cleanly
+      i--;
       html += '</tbody></table></div>';
       out.push(html);
       continue;
@@ -121,8 +116,7 @@ function renderMarkdown(md) {
     const h = trimmed.match(/^(#{1,4})\s+(.+)$/);
     if (h) {
       closeLists();
-      const lvl = h[1].length;
-      out.push(`<h${lvl}>${inline(h[2])}</h${lvl}>`);
+      out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`);
       continue;
     }
     if (trimmed.startsWith('> ')) {
@@ -130,7 +124,6 @@ function renderMarkdown(md) {
       out.push(`<blockquote>${inline(trimmed.slice(2))}</blockquote>`);
       continue;
     }
-    // Task list item: - [ ] or - [x]
     const task = trimmed.match(/^[-*]\s+\[([ xX])\]\s+(.+)$/);
     if (task) {
       if (listType !== 'task') {
@@ -184,11 +177,12 @@ async function api(url, opts = {}) {
 }
 
 function parseRoute() {
-  const parts = location.pathname.replace(/^\/+|\/+$/g, '').split('/');
-  // parts[0] === 'wiki'
+  const rel = location.pathname.replace(new RegExp(`^${BASE_PATH}/?`), '').replace(/\/+$/, '');
+  if (!rel) return { spaceSlug: null, pageSlug: null };
+  const parts = rel.split('/');
   return {
-    spaceSlug: parts[1] ? decodeURIComponent(parts[1]) : null,
-    pageSlug: parts[2] ? decodeURIComponent(parts[2]) : null,
+    spaceSlug: parts[0] ? decodeURIComponent(parts[0]) : null,
+    pageSlug: parts[1] ? decodeURIComponent(parts[1]) : null,
   };
 }
 
@@ -210,12 +204,9 @@ function populateSpaceSwitcher(selectedSlug) {
     return;
   }
   sel.classList.remove('hidden');
-  const opts = [];
-  if (me && me.role === 'admin') {
-    opts.push(`<option value="">All Spaces (Directory)</option>`);
-  }
+  const opts = [`<option value="">All Spaces (Directory)</option>`];
   for (const s of spaces) {
-    opts.push(`<option value="${esc(s.slug)}" ${s.slug === selectedSlug ? 'selected' : ''}>${esc(s.name)} (/wiki/${esc(s.slug)})</option>`);
+    opts.push(`<option value="${esc(s.slug)}" ${s.slug === selectedSlug ? 'selected' : ''}>${esc(s.name)}</option>`);
   }
   sel.innerHTML = opts.join('');
 }
@@ -230,14 +221,14 @@ function showDirectory() {
   grid.innerHTML = spaces
     .map(
       (s) => `
-    <a class="space-card" href="/wiki/${encodeURIComponent(s.slug)}">
+    <a class="space-card" href="${BASE_PATH}/${encodeURIComponent(s.slug)}">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
         <strong>${esc(s.name)}</strong>
-        ${s.is_admin_only ? '<span class="badge badge-admin">Admin Only</span>' : '<span class="badge badge-write">Client Space</span>'}
+        <span class="badge badge-admin">Internal</span>
       </div>
       <div class="muted" style="font-size:0.85rem;">${esc(s.description || '')}</div>
       <div class="muted" style="font-size:0.8rem;margin-top:auto;">
-        <code>/wiki/${esc(s.slug)}</code> · ${s.page_count} page${s.page_count === 1 ? '' : 's'}
+        <code>${BASE_PATH}/${esc(s.slug)}</code> · ${s.page_count} page${s.page_count === 1 ? '' : 's'}
       </div>
     </a>`
     )
@@ -246,13 +237,8 @@ function showDirectory() {
 
 function renderSidebar() {
   $('#sidebar-space-name').textContent = currentSpace.name;
-  $('#sidebar-space-desc').textContent = currentSpace.description || `/wiki/${currentSpace.slug}`;
-  const canCreate = currentSpace.can_edit && !currentSpace.partial;
-  $('#new-page-btn').classList.toggle('hidden', !canCreate);
-  $('#empty-new-page-btn').classList.toggle('hidden', !canCreate);
-
-  const canDelSpace = me && me.role === 'admin' && currentSpace.slug !== 'brivoson';
-  $('#sidebar-admin-footer').classList.toggle('hidden', !canDelSpace);
+  $('#sidebar-space-desc').textContent = currentSpace.description || `${BASE_PATH}/${currentSpace.slug}`;
+  $('#sidebar-admin-footer').classList.toggle('hidden', currentSpace.slug === 'brivoson');
 
   const grouped = new Map();
   for (const p of spacePages) {
@@ -272,7 +258,7 @@ function renderSidebar() {
     html += `<div class="wiki-sidebar-section"><div class="wiki-sidebar-cat">${esc(cat)}</div>`;
     for (const p of list) {
       const active = currentPage && currentPage.slug === p.slug;
-      html += `<a class="wiki-nav-link ${active ? 'active' : ''}" href="/wiki/${encodeURIComponent(currentSpace.slug)}/${encodeURIComponent(p.slug)}" data-nav-page="${esc(p.slug)}">
+      html += `<a class="wiki-nav-link ${active ? 'active' : ''}" href="${BASE_PATH}/${encodeURIComponent(currentSpace.slug)}/${encodeURIComponent(p.slug)}" data-nav-page="${esc(p.slug)}">
         <span>${esc(p.title)}</span>
       </a>`;
     }
@@ -289,9 +275,6 @@ function showReadPage(page) {
   $('#page-read-view').classList.remove('hidden');
 
   $('#page-meta').innerHTML = `<strong>${esc(currentSpace.name)}</strong> / ${esc(page.category || 'General')} · Updated ${esc(page.updated_at)} by ${esc(page.updated_by)}`;
-  $('#page-access-badge').innerHTML = `<span class="badge badge-${esc(page.access)}">${page.can_edit ? 'Write' : 'Read only'}</span>`;
-  $('#edit-page-btn').classList.toggle('hidden', !page.can_edit);
-  $('#delete-page-btn').classList.toggle('hidden', !page.can_edit);
   $('#page-body').innerHTML = renderMarkdown(page.content);
   renderSidebar();
 }
@@ -317,9 +300,9 @@ function openEditor(mode, page = null) {
 async function openPage(spaceSlug, pageSlug, pushUrl = true) {
   setWikiError('');
   try {
-    const page = await api(`/api/wiki/spaces/${encodeURIComponent(spaceSlug)}/pages/${encodeURIComponent(pageSlug)}`);
+    const page = await api(`${API_BASE}/spaces/${encodeURIComponent(spaceSlug)}/pages/${encodeURIComponent(pageSlug)}`);
     if (pushUrl) {
-      history.pushState({}, '', `/wiki/${encodeURIComponent(spaceSlug)}/${encodeURIComponent(pageSlug)}`);
+      history.pushState({}, '', `${BASE_PATH}/${encodeURIComponent(spaceSlug)}/${encodeURIComponent(pageSlug)}`);
     }
     showReadPage(page);
   } catch (err) {
@@ -335,7 +318,7 @@ async function openSpace(spaceSlug, pageSlug = null) {
   populateSpaceSwitcher(spaceSlug);
 
   try {
-    const data = await api(`/api/wiki/spaces/${encodeURIComponent(spaceSlug)}/pages`);
+    const data = await api(`${API_BASE}/spaces/${encodeURIComponent(spaceSlug)}/pages`);
     currentSpace = data.space;
     spacePages = data.pages || [];
     currentPage = null;
@@ -351,7 +334,7 @@ async function openSpace(spaceSlug, pageSlug = null) {
     const targetSlug = pageSlug || spacePages[0].slug;
     await openPage(spaceSlug, targetSlug, !pageSlug);
   } catch (err) {
-    currentSpace = { slug: spaceSlug, name: spaceSlug, description: '', can_edit: false };
+    currentSpace = { slug: spaceSlug, name: spaceSlug, description: '' };
     spacePages = [];
     renderSidebar();
     $('#page-read-view').classList.add('hidden');
@@ -361,14 +344,13 @@ async function openSpace(spaceSlug, pageSlug = null) {
   }
 }
 
-// Events
 $('#space-switcher').addEventListener('change', (e) => {
   const val = e.target.value;
   if (!val) {
-    history.pushState({}, '', '/wiki');
+    history.pushState({}, '', BASE_PATH);
     showDirectory();
   } else {
-    history.pushState({}, '', `/wiki/${encodeURIComponent(val)}`);
+    history.pushState({}, '', `${BASE_PATH}/${encodeURIComponent(val)}`);
     openSpace(val);
   }
 });
@@ -415,19 +397,19 @@ $('#save-page-btn').addEventListener('click', async () => {
   try {
     let saved;
     if (editorMode === 'create') {
-      saved = await api(`/api/wiki/spaces/${encodeURIComponent(currentSpace.slug)}/pages`, {
+      saved = await api(`${API_BASE}/spaces/${encodeURIComponent(currentSpace.slug)}/pages`, {
         method: 'POST',
         body: payload,
       });
     } else {
       saved = await api(
-        `/api/wiki/spaces/${encodeURIComponent(currentSpace.slug)}/pages/${encodeURIComponent(currentPage.slug)}`,
+        `${API_BASE}/spaces/${encodeURIComponent(currentSpace.slug)}/pages/${encodeURIComponent(currentPage.slug)}`,
         { method: 'PUT', body: payload }
       );
     }
-    const refreshed = await api(`/api/wiki/spaces/${encodeURIComponent(currentSpace.slug)}/pages`);
+    const refreshed = await api(`${API_BASE}/spaces/${encodeURIComponent(currentSpace.slug)}/pages`);
     spacePages = refreshed.pages || [];
-    history.replaceState({}, '', `/wiki/${encodeURIComponent(currentSpace.slug)}/${encodeURIComponent(saved.slug)}`);
+    history.replaceState({}, '', `${BASE_PATH}/${encodeURIComponent(currentSpace.slug)}/${encodeURIComponent(saved.slug)}`);
     showReadPage(saved);
   } catch (err) {
     setWikiError(err.message);
@@ -438,7 +420,7 @@ $('#delete-page-btn').addEventListener('click', async () => {
   if (!currentPage || !confirm(`Delete page "${currentPage.title}"?`)) return;
   try {
     await api(
-      `/api/wiki/spaces/${encodeURIComponent(currentSpace.slug)}/pages/${encodeURIComponent(currentPage.slug)}`,
+      `${API_BASE}/spaces/${encodeURIComponent(currentSpace.slug)}/pages/${encodeURIComponent(currentPage.slug)}`,
       { method: 'DELETE' }
     );
     await openSpace(currentSpace.slug);
@@ -450,16 +432,15 @@ $('#delete-page-btn').addEventListener('click', async () => {
 $('#delete-space-btn').addEventListener('click', async () => {
   if (!currentSpace || !confirm(`Delete entire wiki space "${currentSpace.name}" and all its pages?`)) return;
   try {
-    await api(`/api/wiki/spaces/${encodeURIComponent(currentSpace.slug)}`, { method: 'DELETE' });
-    spaces = await api('/api/wiki/spaces');
-    history.pushState({}, '', '/wiki');
+    await api(`${API_BASE}/spaces/${encodeURIComponent(currentSpace.slug)}`, { method: 'DELETE' });
+    spaces = await api(`${API_BASE}/spaces`);
+    history.pushState({}, '', BASE_PATH);
     showDirectory();
   } catch (err) {
     setWikiError(err.message);
   }
 });
 
-// New space modal
 const openSpaceModal = () => {
   $('#new-space-form').reset();
   $('#space-modal').classList.remove('hidden');
@@ -473,26 +454,24 @@ $('#space-modal-cancel').addEventListener('click', () => $('#space-modal').class
 $('#new-space-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   try {
-    const created = await api('/api/wiki/spaces', {
+    const created = await api(`${API_BASE}/spaces`, {
       method: 'POST',
       body: {
         name: $('#sp-name').value.trim(),
         slug: $('#sp-slug').value.trim(),
         description: $('#sp-desc').value.trim(),
-        is_admin_only: $('#sp-admin-only').checked,
         seedTemplate: $('#sp-seed').checked,
       },
     });
     $('#space-modal').classList.add('hidden');
-    spaces = await api('/api/wiki/spaces');
-    history.pushState({}, '', `/wiki/${encodeURIComponent(created.slug)}`);
+    spaces = await api(`${API_BASE}/spaces`);
+    history.pushState({}, '', `${BASE_PATH}/${encodeURIComponent(created.slug)}`);
     await openSpace(created.slug);
   } catch (err) {
     alert(err.message);
   }
 });
 
-// Search
 let searchTimer = null;
 $('#wiki-search').addEventListener('input', () => {
   clearTimeout(searchTimer);
@@ -500,11 +479,11 @@ $('#wiki-search').addEventListener('input', () => {
   if (!q) {
     $('#search-view').classList.add('hidden');
     if (currentSpace) $('#space-view').classList.remove('hidden');
-    else if (me && me.role === 'admin') $('#directory-view').classList.remove('hidden');
+    else $('#directory-view').classList.remove('hidden');
     return;
   }
   searchTimer = setTimeout(async () => {
-    const hits = await api(`/api/wiki/search?q=${encodeURIComponent(q)}`);
+    const hits = await api(`${API_BASE}/search?q=${encodeURIComponent(q)}`);
     $('#directory-view').classList.add('hidden');
     $('#space-view').classList.add('hidden');
     $('#search-view').classList.remove('hidden');
@@ -513,9 +492,9 @@ $('#wiki-search').addEventListener('input', () => {
       ? hits
           .map(
             (h) => `
-          <a class="space-card" style="margin-bottom:10px;" href="/wiki/${encodeURIComponent(h.space_slug)}/${encodeURIComponent(h.slug)}">
+          <a class="space-card" style="margin-bottom:10px;" href="${BASE_PATH}/${encodeURIComponent(h.space_slug)}/${encodeURIComponent(h.slug)}">
             <strong>${esc(h.title)}</strong>
-            <div class="muted" style="font-size:0.84rem;">${esc(h.space_name)} · ${esc(h.category)} · /wiki/${esc(h.space_slug)}/${esc(h.slug)}</div>
+            <div class="muted" style="font-size:0.84rem;">${esc(h.space_name)} · ${esc(h.category)}</div>
           </a>`
           )
           .join('')
@@ -527,7 +506,7 @@ $('#search-close').addEventListener('click', () => {
   $('#wiki-search').value = '';
   $('#search-view').classList.add('hidden');
   if (currentSpace) $('#space-view').classList.remove('hidden');
-  else if (me && me.role === 'admin') $('#directory-view').classList.remove('hidden');
+  else $('#directory-view').classList.remove('hidden');
 });
 
 $('#logout-btn').addEventListener('click', async () => {
@@ -538,35 +517,30 @@ $('#logout-btn').addEventListener('click', async () => {
 window.addEventListener('popstate', () => {
   const { spaceSlug, pageSlug } = parseRoute();
   if (spaceSlug) openSpace(spaceSlug, pageSlug);
-  else if (me && me.role === 'admin') showDirectory();
-  else location.href = '/account';
+  else showDirectory();
 });
 
 (async function init() {
   try {
     const res = await api('/api/auth/me');
-    me = res.user;
+    if (!res.user || res.user.role !== 'admin') {
+      location.href = '/portal';
+      return;
+    }
   } catch {
     location.href = `/login?next=${encodeURIComponent(location.pathname)}`;
     return;
   }
 
-  if (me.role === 'admin') {
-    $('#new-space-btn').classList.remove('hidden');
-  }
-
-  spaces = await api('/api/wiki/spaces');
+  spaces = await api(`${API_BASE}/spaces`);
   const { spaceSlug, pageSlug } = parseRoute();
 
   if (spaceSlug) {
     await openSpace(spaceSlug, pageSlug);
-    return;
-  }
-
-  // /wiki root: administrators see the full directory; customers are sent to /account (their portal of assigned wikis).
-  if (me.role === 'admin') {
-    showDirectory();
+  } else if (spaces.length === 1) {
+    // If there's only the primary Brivoson Internal space, open it directly for fewer clicks.
+    await openSpace(spaces[0].slug);
   } else {
-    location.href = '/account';
+    showDirectory();
   }
 })();

@@ -167,7 +167,6 @@ router.post('/projects', requireAuth, requireAdmin, (req, res) => {
     name = '',
     domain = '',
     umami_website_id = '',
-    wiki_space_slug = '',
     plan_label = 'Managed Site & Support',
   } = req.body || {};
 
@@ -175,7 +174,6 @@ router.post('/projects', requireAuth, requireAdmin, (req, res) => {
   const cleanName = String(name).trim();
   const cleanDomain = String(domain).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '');
   const cleanUmami = String(umami_website_id).trim();
-  const cleanWiki = String(wiki_space_slug).trim().toLowerCase();
   const cleanPlan = String(plan_label || 'Managed Site & Support').trim();
 
   if (!SLUG_RE.test(cleanSlug) || cleanSlug === 'admin') {
@@ -190,9 +188,9 @@ router.post('/projects', requireAuth, requireAdmin, (req, res) => {
   if (exists) return res.status(409).json({ error: 'a project with that slug already exists' });
 
   db.prepare(
-    `INSERT INTO portal_projects (slug, name, domain, umami_website_id, wiki_space_slug, plan_label)
-     VALUES (?, ?, ?, ?, ?, ?)`
-  ).run(cleanSlug, cleanName, cleanDomain, cleanUmami, cleanWiki, cleanPlan);
+    `INSERT INTO portal_projects (slug, name, domain, umami_website_id, plan_label)
+     VALUES (?, ?, ?, ?, ?)`
+  ).run(cleanSlug, cleanName, cleanDomain, cleanUmami, cleanPlan);
 
   // Seed a starter wiki overview page for the new project.
   db.prepare(
@@ -212,20 +210,19 @@ router.patch('/projects/:slug', requireAuth, requireAdmin, (req, res) => {
   const existing = db.prepare('SELECT * FROM portal_projects WHERE slug = ?').get(req.params.slug);
   if (!existing) return res.status(404).json({ error: 'project not found' });
 
-  const { name, domain, umami_website_id, wiki_space_slug, plan_label, stripe_customer_id } = req.body || {};
+  const { name, domain, umami_website_id, plan_label, stripe_customer_id } = req.body || {};
   if (umami_website_id !== undefined && umami_website_id !== '' && !UUID_RE.test(String(umami_website_id).trim())) {
     return res.status(400).json({ error: 'umami_website_id must be a valid UUID' });
   }
 
   db.prepare(
     `UPDATE portal_projects
-     SET name = ?, domain = ?, umami_website_id = ?, wiki_space_slug = ?, plan_label = ?, stripe_customer_id = ?
+     SET name = ?, domain = ?, umami_website_id = ?, plan_label = ?, stripe_customer_id = ?
      WHERE slug = ?`
   ).run(
     name !== undefined ? String(name).trim() || existing.name : existing.name,
     domain !== undefined ? String(domain).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '') : existing.domain,
     umami_website_id !== undefined ? String(umami_website_id).trim() : existing.umami_website_id,
-    wiki_space_slug !== undefined ? String(wiki_space_slug).trim().toLowerCase() : existing.wiki_space_slug,
     plan_label !== undefined ? String(plan_label).trim() : existing.plan_label,
     stripe_customer_id !== undefined ? String(stripe_customer_id).trim() : existing.stripe_customer_id,
     existing.slug

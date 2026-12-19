@@ -63,7 +63,7 @@ function renderMyAccess() {
     }
   }
 
-  // Standalone /wiki is admin-only
+  // Internal Admin Wiki (/portal/admin/wiki)
   const adminWikisCard = $('#admin-wikis-card');
   if (me && me.role === 'admin' && adminWikisCard) {
     adminWikisCard.classList.remove('hidden');
@@ -74,14 +74,14 @@ function renderMyAccess() {
       grid.innerHTML = myAccess.spaces
         .map(
           (s) => `
-        <a class="space-card" href="/wiki/${encodeURIComponent(s.slug)}">
+        <a class="space-card" href="/portal/admin/wiki/${encodeURIComponent(s.slug)}">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
             <strong>${esc(s.name)}</strong>
-            <span class="badge badge-admin">Admin</span>
+            <span class="badge badge-admin">Internal</span>
           </div>
-          <div class="muted" style="font-size:0.85rem;">${esc(s.description || `/wiki/${s.slug}`)}</div>
+          <div class="muted" style="font-size:0.85rem;">${esc(s.description || `/portal/admin/wiki/${s.slug}`)}</div>
           <div class="muted" style="font-size:0.8rem;margin-top:auto;">
-            <code>/wiki/${esc(s.slug)}</code> · ${s.page_count} page${s.page_count === 1 ? '' : 's'}
+            <code>/portal/admin/wiki/${esc(s.slug)}</code> · ${s.page_count} page${s.page_count === 1 ? '' : 's'}
           </div>
         </a>`
         )

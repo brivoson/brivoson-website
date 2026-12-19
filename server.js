@@ -9,8 +9,8 @@ const nodemailer = require('nodemailer');
 const config = require('./config');
 const { SESSION_COOKIE, sessionUser } = require('./lib/auth');
 const authRoutes = require('./routes/auth');
-const wikiRoutes = require('./routes/wiki');
 const portalRoutes = require('./routes/portal');
+const adminWikiRoutes = require('./routes/admin-wiki');
 
 const MAX_CHAT_LEN = 1500;
 const CONV_COOKIE = 'bv_chat_conv';
@@ -21,9 +21,9 @@ const VERSIONED_ASSETS = [
   'portal.css',
   'portal-login.js',
   'portal-account.js',
-  'portal-wiki.js',
   'portal-app.js',
   'portal-admin.js',
+  'portal-admin-wiki.js',
 ];
 // Single source of truth for pages: clean route -> template in views/ (not publicly served).
 const PAGES = [
@@ -165,11 +165,22 @@ function createApp(overrides = {}) {
     });
   }
 
-  // Protected portal & wiki routes (server-side auth check before serving HTML).
+  // Protected portal & admin routes (server-side auth check before serving HTML).
   const portalHtml = injectAssetVersions(fs.readFileSync(path.join(viewsDir, 'portal.html'), 'utf8'), assetHashes);
   const portalAdminHtml = injectAssetVersions(fs.readFileSync(path.join(viewsDir, 'portal-admin.html'), 'utf8'), assetHashes);
+  const portalAdminWikiHtml = injectAssetVersions(
+    fs.readFileSync(path.join(viewsDir, 'portal-admin-wiki.html'), 'utf8'),
+    assetHashes
+  );
   const accountHtml = injectAssetVersions(fs.readFileSync(path.join(viewsDir, 'account.html'), 'utf8'), assetHashes);
-  const wikiHtml = injectAssetVersions(fs.readFileSync(path.join(viewsDir, 'wiki.html'), 'utf8'), assetHashes);
+
+  app.get(['/portal/admin/wiki', '/portal/admin/wiki/:space', '/portal/admin/wiki/:space/:page'], (req, res) => {
+    const user = sessionUser(req.cookies && req.cookies[SESSION_COOKIE]);
+    if (!user) return res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
+    if (user.role !== 'admin') return res.redirect(302, '/portal');
+    res.set('Cache-Control', 'no-cache, must-revalidate');
+    res.type('html').send(portalAdminWikiHtml);
+  });
 
   app.get('/portal/admin', (req, res) => {
     const user = sessionUser(req.cookies && req.cookies[SESSION_COOKIE]);
@@ -193,21 +204,10 @@ function createApp(overrides = {}) {
     res.type('html').send(accountHtml);
   });
 
-  app.get(['/wiki', '/wiki/:space', '/wiki/:space/:page'], (req, res) => {
-    const user = sessionUser(req.cookies && req.cookies[SESSION_COOKIE]);
-    if (!user) return res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
-    // Standalone /wiki is internal and limited to administrators; clients use the Wiki tab inside /portal.
-    if (user.role !== 'admin') {
-      return res.redirect(302, '/portal');
-    }
-    res.set('Cache-Control', 'no-cache, must-revalidate');
-    res.type('html').send(wikiHtml);
-  });
-
-  // Auth, Portal & Wiki JSON APIs
+  // Auth, Portal & Admin Wiki JSON APIs
   app.use('/api/auth', authRoutes);
+  app.use('/api/portal/admin/wiki', adminWikiRoutes);
   app.use('/api/portal', portalRoutes);
-  app.use('/api/wiki', wikiRoutes);
 
   app.use((req, res, next) => {
     if (req.method === 'GET' || req.method === 'HEAD') {

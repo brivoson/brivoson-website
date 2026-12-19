@@ -9,8 +9,132 @@ let spaces = [];
 let currentSpace = null;
 let spacePages = [];
 let currentPage = null;
+let currentPageFiles = [];
 let editorMode = null; // 'edit' | 'create' | null
 let previewing = false;
+let pendingUploadInsert = false;
+
+function formatBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function linkHost(url) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return 'link';
+  }
+}
+
+function markdownLinkForFile(file) {
+  const safeLabel = String(file.label || 'file').replace(/[\[\]]/g, '');
+  return `[${safeLabel}](${file.href})`;
+}
+
+function insertAtCursor(textarea, text) {
+  if (!textarea) return;
+  const start = textarea.selectionStart ?? textarea.value.length;
+  const end = textarea.selectionEnd ?? textarea.value.length;
+  const before = textarea.value.slice(0, start);
+  const after = textarea.value.slice(end);
+  textarea.value = `${before}${text}${after}`;
+  const pos = start + text.length;
+  textarea.selectionStart = pos;
+  textarea.selectionEnd = pos;
+  textarea.focus();
+}
+
+function setFilesStatus(msg) {
+  const el = $('#page-files-status');
+  if (!el) return;
+  if (!msg) {
+    el.classList.add('hidden');
+    el.textContent = '';
+  } else {
+    el.classList.remove('hidden');
+    el.textContent = msg;
+  }
+}
+
+function renderFilesList() {
+  const listEl = $('#page-files-list');
+  if (listEl) {
+    if (!currentPageFiles.length) {
+      listEl.innerHTML = '<p class="muted" style="margin:12px 0 0;font-size:0.86rem;">No files or links attached to this page yet.</p>';
+    } else {
+      listEl.innerHTML = currentPageFiles
+        .map((f) => {
+          const isUpload = f.kind === 'upload';
+          const badge = isUpload
+            ? `<span class="badge badge-admin">File</span>`
+            : `<span class="badge badge-read">Link</span>`;
+          const meta = isUpload
+            ? `${esc(formatBytes(f.size_bytes))} · Uploaded ${esc(f.created_at)} by ${esc(f.uploaded_by)}`
+            : `${esc(linkHost(f.href))} · Added ${esc(f.created_at)} by ${esc(f.uploaded_by)}`;
+          const downloadBtn = isUpload
+            ? `<a class="btn btn-sm" href="${esc(f.href)}?download=1">Download</a>`
+            : '';
+          return `
+            <div class="wiki-file-row" data-file-id="${f.id}">
+              <div class="wiki-file-info">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  ${badge}
+                  <a href="${esc(f.href)}" target="_blank" rel="noopener noreferrer" class="wiki-file-name">${esc(f.label)}</a>
+                </div>
+                <div class="muted" style="font-size:0.78rem;margin-top:2px;">${meta}</div>
+              </div>
+              <div class="wiki-file-actions">
+                <a class="btn btn-sm" href="${esc(f.href)}" target="_blank" rel="noopener noreferrer">Open</a>
+                ${downloadBtn}
+                <button type="button" class="btn btn-sm" data-copy-md="${f.id}">Copy MD</button>
+                <button type="button" class="btn btn-sm btn-danger" data-delete-file="${f.id}">Delete</button>
+              </div>
+            </div>`;
+        })
+        .join('');
+    }
+  }
+
+  const edListEl = $('#ed-files-list');
+  if (edListEl) {
+    if (editorMode === 'create') {
+      $('#ed-files-hint').textContent = 'Save this new page first to attach files or external links.';
+      $('#ed-files-actions').classList.add('hidden');
+      $('#ed-add-link-form').classList.add('hidden');
+      edListEl.innerHTML = '';
+    } else {
+      $('#ed-files-hint').innerHTML = 'Click <strong>Insert</strong> to drop a Markdown link at your cursor.';
+      $('#ed-files-actions').classList.remove('hidden');
+      if (!currentPageFiles.length) {
+        edListEl.innerHTML = '<p class="muted" style="margin:10px 0 0;font-size:0.84rem;">No files or links yet. Upload one or add a Google Drive / Docs link above.</p>';
+      } else {
+        edListEl.innerHTML = currentPageFiles
+          .map((f) => {
+            const isUpload = f.kind === 'upload';
+            const badge = isUpload
+              ? `<span class="badge badge-admin">File</span>`
+              : `<span class="badge badge-read">Link</span>`;
+            const detail = isUpload ? formatBytes(f.size_bytes) : linkHost(f.href);
+            return `
+              <div class="wiki-file-row">
+                <div class="wiki-file-info" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                  ${badge}
+                  <span class="wiki-file-name">${esc(f.label)}</span>
+                  <span class="muted" style="font-size:0.78rem;">${esc(detail)}</span>
+                </div>
+                <div class="wiki-file-actions">
+                  <button type="button" class="btn btn-sm btn-primary" data-insert-file="${f.id}">Insert</button>
+                </div>
+              </div>`;
+          })
+          .join('');
+      }
+    }
+  }
+}
 
 function esc(str) {
   return String(str ?? '')
@@ -269,24 +393,34 @@ function renderSidebar() {
 
 function showReadPage(page) {
   currentPage = page;
+  currentPageFiles = Array.isArray(page.files) ? page.files : [];
   editorMode = null;
   $('#page-edit-view').classList.add('hidden');
   $('#page-empty-view').classList.add('hidden');
   $('#page-read-view').classList.remove('hidden');
+  $('#add-link-form').classList.add('hidden');
+  setFilesStatus('');
 
   $('#page-meta').innerHTML = `<strong>${esc(currentSpace.name)}</strong> / ${esc(page.category || 'General')} · Updated ${esc(page.updated_at)} by ${esc(page.updated_by)}`;
   $('#page-body').innerHTML = renderMarkdown(page.content);
+  renderFilesList();
   renderSidebar();
 }
 
 function openEditor(mode, page = null) {
   editorMode = mode;
   previewing = false;
+  if (mode === 'create') {
+    currentPageFiles = [];
+  } else if (page && Array.isArray(page.files)) {
+    currentPageFiles = page.files;
+  }
   $('#page-read-view').classList.add('hidden');
   $('#page-empty-view').classList.add('hidden');
   $('#page-edit-view').classList.remove('hidden');
   $('#ed-content-wrap').classList.remove('hidden');
   $('#ed-preview-wrap').classList.add('hidden');
+  $('#ed-add-link-form').classList.add('hidden');
   $('#toggle-preview-btn').textContent = 'Preview';
 
   $('#editor-heading').textContent = mode === 'create' ? `New Page in ${currentSpace.name}` : `Edit: ${page.title}`;
@@ -294,6 +428,7 @@ function openEditor(mode, page = null) {
   $('#ed-category').value = page ? page.category || 'General' : 'General';
   $('#ed-order').value = page ? page.sort_order ?? 100 : 100;
   $('#ed-content').value = page ? page.content || '' : '# New Page\n\n';
+  renderFilesList();
   $('#ed-title').focus();
 }
 
@@ -427,6 +562,170 @@ $('#delete-page-btn').addEventListener('click', async () => {
   } catch (err) {
     setWikiError(err.message);
   }
+});
+
+// --- Files & External Links Handlers ---
+async function uploadWikiFile(file, insertIntoEditor = false) {
+  if (!currentSpace || !currentPage || !file) return;
+  setWikiError('');
+  setFilesStatus(`Uploading "${file.name}"…`);
+  try {
+    const fd = new FormData();
+    fd.append('file', file);
+    const res = await fetch(
+      `${API_BASE}/spaces/${encodeURIComponent(currentSpace.slug)}/pages/${encodeURIComponent(currentPage.slug)}/files/upload`,
+      { method: 'POST', body: fd }
+    );
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || res.statusText);
+    currentPageFiles = [data, ...currentPageFiles];
+    if (currentPage) currentPage.files = currentPageFiles;
+    renderFilesList();
+    setFilesStatus('');
+    if (insertIntoEditor && editorMode === 'edit') {
+      insertAtCursor($('#ed-content'), markdownLinkForFile(data));
+    }
+  } catch (err) {
+    setFilesStatus('');
+    setWikiError(err.message);
+  }
+}
+
+$('#upload-file-btn').addEventListener('click', () => {
+  pendingUploadInsert = false;
+  $('#file-upload-input').value = '';
+  $('#file-upload-input').click();
+});
+
+$('#ed-upload-file-btn').addEventListener('click', () => {
+  pendingUploadInsert = true;
+  $('#file-upload-input').value = '';
+  $('#file-upload-input').click();
+});
+
+$('#file-upload-input').addEventListener('change', (e) => {
+  const file = e.target.files && e.target.files[0];
+  if (file) uploadWikiFile(file, pendingUploadInsert);
+});
+
+$('#add-link-toggle-btn').addEventListener('click', () => {
+  const form = $('#add-link-form');
+  form.classList.toggle('hidden');
+  if (!form.classList.contains('hidden')) {
+    form.reset();
+    $('#link-label').focus();
+  }
+});
+
+$('#add-link-cancel-btn').addEventListener('click', () => {
+  $('#add-link-form').classList.add('hidden');
+});
+
+$('#add-link-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!currentSpace || !currentPage) return;
+  setWikiError('');
+  try {
+    const created = await api(
+      `${API_BASE}/spaces/${encodeURIComponent(currentSpace.slug)}/pages/${encodeURIComponent(currentPage.slug)}/files/link`,
+      {
+        method: 'POST',
+        body: {
+          label: $('#link-label').value.trim(),
+          url: $('#link-url').value.trim(),
+        },
+      }
+    );
+    currentPageFiles = [created, ...currentPageFiles];
+    if (currentPage) currentPage.files = currentPageFiles;
+    $('#add-link-form').reset();
+    $('#add-link-form').classList.add('hidden');
+    renderFilesList();
+  } catch (err) {
+    setWikiError(err.message);
+  }
+});
+
+$('#ed-add-link-toggle-btn').addEventListener('click', () => {
+  const box = $('#ed-add-link-form');
+  box.classList.toggle('hidden');
+  if (!box.classList.contains('hidden')) {
+    $('#ed-link-label').value = '';
+    $('#ed-link-url').value = '';
+    $('#ed-link-label').focus();
+  }
+});
+
+$('#ed-add-link-cancel-btn').addEventListener('click', () => {
+  $('#ed-add-link-form').classList.add('hidden');
+});
+
+$('#ed-add-link-save-btn').addEventListener('click', async () => {
+  if (!currentSpace || !currentPage) return;
+  setWikiError('');
+  try {
+    const created = await api(
+      `${API_BASE}/spaces/${encodeURIComponent(currentSpace.slug)}/pages/${encodeURIComponent(currentPage.slug)}/files/link`,
+      {
+        method: 'POST',
+        body: {
+          label: $('#ed-link-label').value.trim(),
+          url: $('#ed-link-url').value.trim(),
+        },
+      }
+    );
+    currentPageFiles = [created, ...currentPageFiles];
+    if (currentPage) currentPage.files = currentPageFiles;
+    $('#ed-add-link-form').classList.add('hidden');
+    renderFilesList();
+    insertAtCursor($('#ed-content'), markdownLinkForFile(created));
+  } catch (err) {
+    setWikiError(err.message);
+  }
+});
+
+$('#page-files-list').addEventListener('click', async (e) => {
+  const copyBtn = e.target.closest('[data-copy-md]');
+  if (copyBtn) {
+    const f = currentPageFiles.find((item) => String(item.id) === copyBtn.dataset.copyMd);
+    if (!f) return;
+    const md = markdownLinkForFile(f);
+    try {
+      await navigator.clipboard.writeText(md);
+      const orig = copyBtn.textContent;
+      copyBtn.textContent = 'Copied!';
+      setTimeout(() => (copyBtn.textContent = orig), 1400);
+    } catch {
+      prompt('Copy Markdown link:', md);
+    }
+    return;
+  }
+
+  const delBtn = e.target.closest('[data-delete-file]');
+  if (delBtn) {
+    const f = currentPageFiles.find((item) => String(item.id) === delBtn.dataset.deleteFile);
+    if (!f || !confirm(`Remove "${f.label}" from this page?`)) return;
+    setWikiError('');
+    try {
+      await api(`${API_BASE}/files/${f.id}`, { method: 'DELETE' });
+      currentPageFiles = currentPageFiles.filter((item) => item.id !== f.id);
+      if (currentPage) currentPage.files = currentPageFiles;
+      renderFilesList();
+    } catch (err) {
+      setWikiError(err.message);
+    }
+  }
+});
+
+$('#ed-files-list').addEventListener('click', (e) => {
+  const insBtn = e.target.closest('[data-insert-file]');
+  if (!insBtn) return;
+  const f = currentPageFiles.find((item) => String(item.id) === insBtn.dataset.insertFile);
+  if (!f) return;
+  if (previewing) {
+    $('#toggle-preview-btn').click();
+  }
+  insertAtCursor($('#ed-content'), markdownLinkForFile(f));
 });
 
 $('#delete-space-btn').addEventListener('click', async () => {

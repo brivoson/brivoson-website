@@ -1,8 +1,86 @@
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
-const { db } = require('../lib/db');
+const multer = require('multer');
+const { db, WIKI_FILES_DIR } = require('../lib/db');
 const { requireAuth, requireAdmin } = require('../lib/auth');
 
 const router = express.Router();
+
+const MAX_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB
+const INLINE_SAFE_MIMES = new Set([
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'text/plain',
+]);
+
+const upload = multer({
+  storage: multer.diskStorage({
+    destination: (_req, _file, cb) => {
+      fs.mkdirSync(WIKI_FILES_DIR, { recursive: true });
+      cb(null, WIKI_FILES_DIR);
+    },
+    filename: (_req, file, cb) => {
+      const rawExt = path.extname(file.originalname || '').toLowerCase();
+      const safeExt = /^\.[a-z0-9]{1,12}$/.test(rawExt) ? rawExt : '';
+      cb(null, `${crypto.randomBytes(16).toString('hex')}${safeExt}`);
+    },
+  }),
+  limits: { fileSize: MAX_UPLOAD_BYTES },
+});
+
+function formatFileRow(row) {
+  const isUpload = row.kind === 'upload';
+  return {
+    id: row.id,
+    page_id: row.page_id,
+    kind: row.kind,
+    label: row.label,
+    url: isUpload ? '' : row.url,
+    href: isUpload ? `/api/portal/admin/wiki/files/${row.id}` : row.url,
+    mime_type: row.mime_type || '',
+    size_bytes: row.size_bytes || 0,
+    uploaded_by: row.uploaded_by,
+    created_at: row.created_at,
+  };
+}
+
+function listPageFiles(pageId) {
+  return db
+    .prepare(
+      `SELECT id, page_id, kind, label, url, storage_name, mime_type, size_bytes, uploaded_by, created_at
+       FROM wiki_page_files
+       WHERE page_id = ?
+       ORDER BY created_at DESC, id DESC`
+    )
+    .all(pageId)
+    .map(formatFileRow);
+}
+
+function removeDiskFiles(storageNames) {
+  for (const name of storageNames) {
+    if (!name) continue;
+    const base = path.basename(name);
+    const full = path.join(WIKI_FILES_DIR, base);
+    try {
+      if (fs.existsSync(full)) fs.unlinkSync(full);
+    } catch (err) {
+      console.error('[brivoson] failed to remove wiki file:', full, err.message);
+    }
+  }
+}
+
+function sanitizeHeaderFilename(name) {
+  const cleaned = String(name || 'file')
+    .replace(/[\r\n"]/g, '_')
+    .replace(/[\\/]/g, '_')
+    .trim();
+  return cleaned || 'file';
+}
 
 function slugify(str) {
   return String(str || '')
@@ -91,8 +169,17 @@ router.delete('/spaces/:space', (req, res) => {
   if (req.params.space === 'brivoson') {
     return res.status(400).json({ error: 'cannot delete the primary internal brivoson space' });
   }
+  const files = db
+    .prepare(
+      `SELECT f.storage_name
+       FROM wiki_page_files f
+       JOIN wiki_pages p ON p.id = f.page_id
+       WHERE p.space_slug = ? AND f.kind = 'upload' AND f.storage_name != ''`
+    )
+    .all(req.params.space);
   const info = db.prepare('DELETE FROM wiki_spaces WHERE slug = ?').run(req.params.space);
   if (!info.changes) return res.status(404).json({ error: 'space not found' });
+  removeDiskFiles(files.map((f) => f.storage_name));
   res.status(204).end();
 });
 
@@ -120,7 +207,7 @@ router.get('/spaces/:space/pages/:slug', (req, res) => {
     .prepare('SELECT * FROM wiki_pages WHERE space_slug = ? AND slug = ?')
     .get(req.params.space, req.params.slug);
   if (!page) return res.status(404).json({ error: 'page not found' });
-  res.json(page);
+  res.json({ ...page, files: listPageFiles(page.id) });
 });
 
 // POST /api/portal/admin/wiki/spaces/:space/pages
@@ -151,7 +238,10 @@ router.post('/spaces/:space/pages', (req, res) => {
       req.user.username
     );
 
-  res.status(201).json(db.prepare('SELECT * FROM wiki_pages WHERE id = ?').get(info.lastInsertRowid));
+  res.status(201).json({
+    ...db.prepare('SELECT * FROM wiki_pages WHERE id = ?').get(info.lastInsertRowid),
+    files: [],
+  });
 });
 
 // PUT /api/portal/admin/wiki/spaces/:space/pages/:slug
@@ -178,7 +268,10 @@ router.put('/spaces/:space/pages/:slug', (req, res) => {
     page.id
   );
 
-  res.json(db.prepare('SELECT * FROM wiki_pages WHERE id = ?').get(page.id));
+  res.json({
+    ...db.prepare('SELECT * FROM wiki_pages WHERE id = ?').get(page.id),
+    files: listPageFiles(page.id),
+  });
 });
 
 // DELETE /api/portal/admin/wiki/spaces/:space/pages/:slug
@@ -188,7 +281,136 @@ router.delete('/spaces/:space/pages/:slug', (req, res) => {
     .get(req.params.space, req.params.slug);
   if (!page) return res.status(404).json({ error: 'page not found' });
 
+  const files = db
+    .prepare("SELECT storage_name FROM wiki_page_files WHERE page_id = ? AND kind = 'upload' AND storage_name != ''")
+    .all(page.id);
   db.prepare('DELETE FROM wiki_pages WHERE id = ?').run(page.id);
+  removeDiskFiles(files.map((f) => f.storage_name));
+  res.status(204).end();
+});
+
+// GET /api/portal/admin/wiki/spaces/:space/pages/:slug/files
+router.get('/spaces/:space/pages/:slug/files', (req, res) => {
+  const page = db
+    .prepare('SELECT id FROM wiki_pages WHERE space_slug = ? AND slug = ?')
+    .get(req.params.space, req.params.slug);
+  if (!page) return res.status(404).json({ error: 'page not found' });
+  res.json(listPageFiles(page.id));
+});
+
+// POST /api/portal/admin/wiki/spaces/:space/pages/:slug/files/upload
+router.post('/spaces/:space/pages/:slug/files/upload', (req, res) => {
+  const page = db
+    .prepare('SELECT id FROM wiki_pages WHERE space_slug = ? AND slug = ?')
+    .get(req.params.space, req.params.slug);
+  if (!page) return res.status(404).json({ error: 'page not found' });
+
+  upload.single('file')(req, res, (err) => {
+    if (err) {
+      if (err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(413).json({ error: 'File exceeds the 25 MB limit.' });
+      }
+      return res.status(400).json({ error: err.message || 'Upload failed.' });
+    }
+    if (!req.file) {
+      return res.status(400).json({ error: 'No file provided.' });
+    }
+
+    const customLabel = String(req.body?.label || '').trim();
+    const label = customLabel || path.basename(req.file.originalname || 'file');
+    const info = db
+      .prepare(
+        `INSERT INTO wiki_page_files (page_id, kind, label, url, storage_name, mime_type, size_bytes, uploaded_by)
+         VALUES (?, 'upload', ?, '', ?, ?, ?, ?)`
+      )
+      .run(
+        page.id,
+        label,
+        req.file.filename,
+        req.file.mimetype || 'application/octet-stream',
+        req.file.size || 0,
+        req.user.username
+      );
+
+    const created = db.prepare('SELECT * FROM wiki_page_files WHERE id = ?').get(info.lastInsertRowid);
+    res.status(201).json(formatFileRow(created));
+  });
+});
+
+// POST /api/portal/admin/wiki/spaces/:space/pages/:slug/files/link
+router.post('/spaces/:space/pages/:slug/files/link', (req, res) => {
+  const page = db
+    .prepare('SELECT id FROM wiki_pages WHERE space_slug = ? AND slug = ?')
+    .get(req.params.space, req.params.slug);
+  if (!page) return res.status(404).json({ error: 'page not found' });
+
+  const label = String(req.body?.label || '').trim();
+  const rawUrl = String(req.body?.url || '').trim();
+  if (!label) return res.status(400).json({ error: 'Link label is required.' });
+  if (!/^https?:\/\/\S+$/i.test(rawUrl)) {
+    return res.status(400).json({ error: 'A valid http:// or https:// URL is required.' });
+  }
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return res.status(400).json({ error: 'URL must use http:// or https://.' });
+    }
+  } catch {
+    return res.status(400).json({ error: 'Invalid URL format.' });
+  }
+
+  const info = db
+    .prepare(
+      `INSERT INTO wiki_page_files (page_id, kind, label, url, storage_name, mime_type, size_bytes, uploaded_by)
+       VALUES (?, 'link', ?, ?, '', '', 0, ?)`
+    )
+    .run(page.id, label, rawUrl, req.user.username);
+
+  const created = db.prepare('SELECT * FROM wiki_page_files WHERE id = ?').get(info.lastInsertRowid);
+  res.status(201).json(formatFileRow(created));
+});
+
+// GET /api/portal/admin/wiki/files/:id — serve an uploaded wiki file (admin-only).
+router.get('/files/:id', (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'invalid file id' });
+
+  const file = db.prepare('SELECT * FROM wiki_page_files WHERE id = ?').get(id);
+  if (!file || file.kind !== 'upload' || !file.storage_name) {
+    return res.status(404).json({ error: 'file not found' });
+  }
+
+  const fullPath = path.join(WIKI_FILES_DIR, path.basename(file.storage_name));
+  if (!fs.existsSync(fullPath)) {
+    return res.status(404).json({ error: 'file missing on disk' });
+  }
+
+  const forceDownload = req.query.download === '1' || req.query.download === 'true';
+  const disposition = !forceDownload && INLINE_SAFE_MIMES.has(file.mime_type) ? 'inline' : 'attachment';
+  const safeName = sanitizeHeaderFilename(file.label);
+
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Content-Type', file.mime_type || 'application/octet-stream');
+  res.setHeader(
+    'Content-Disposition',
+    `${disposition}; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`
+  );
+  res.sendFile(fullPath);
+});
+
+// DELETE /api/portal/admin/wiki/files/:id
+router.delete('/files/:id', (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'invalid file id' });
+
+  const file = db.prepare('SELECT * FROM wiki_page_files WHERE id = ?').get(id);
+  if (!file) return res.status(404).json({ error: 'file not found' });
+
+  db.prepare('DELETE FROM wiki_page_files WHERE id = ?').run(file.id);
+  if (file.kind === 'upload' && file.storage_name) {
+    removeDiskFiles([file.storage_name]);
+  }
   res.status(204).end();
 });
 

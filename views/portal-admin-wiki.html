@@ -82,6 +82,41 @@
           </div>
         </div>
         <div id="page-body" class="wiki-body"></div>
+
+        <!-- Files & External Links Panel (Read Mode) -->
+        <section id="page-files-section" class="card wiki-files-card" style="margin-top:28px;">
+          <div class="wiki-files-header">
+            <div>
+              <h3 style="margin:0;">Files &amp; Links</h3>
+              <p class="muted" style="margin:2px 0 0;font-size:0.83rem;">Attach PDFs/documents directly (admin-only, max 25 MB) or add external Google Drive / Docs links.</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <input id="file-upload-input" type="file" class="hidden" />
+              <button type="button" id="upload-file-btn" class="btn btn-sm btn-primary">+ Upload File</button>
+              <button type="button" id="add-link-toggle-btn" class="btn btn-sm">+ Add Link</button>
+            </div>
+          </div>
+
+          <form id="add-link-form" class="wiki-link-form hidden">
+            <div class="form-grid-2">
+              <div class="field" style="margin-bottom:0;">
+                <label for="link-label">Label</label>
+                <input id="link-label" type="text" placeholder="e.g. Operating Agreement (Google Doc)" required />
+              </div>
+              <div class="field" style="margin-bottom:0;">
+                <label for="link-url">URL</label>
+                <input id="link-url" type="url" placeholder="https://drive.google.com/..." required />
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;">
+              <button type="button" id="add-link-cancel-btn" class="btn btn-sm">Cancel</button>
+              <button type="submit" class="btn btn-sm btn-primary">Save Link</button>
+            </div>
+          </form>
+
+          <div id="page-files-status" class="banner banner-info hidden" style="margin:12px 0 0;"></div>
+          <div id="page-files-list" class="wiki-files-list"></div>
+        </section>
       </article>
 
       <!-- Empty Space State -->
@@ -123,6 +158,39 @@
             <textarea id="ed-content" rows="18" style="font-family:'JetBrains Mono',monospace;font-size:0.88rem;"></textarea>
           </div>
           <div id="ed-preview-wrap" class="card wiki-body hidden" style="min-height:320px;"></div>
+
+          <!-- Editor Files & Links Helper -->
+          <div id="ed-files-panel" class="card wiki-files-card" style="margin-top:16px;">
+            <div class="wiki-files-header">
+              <div>
+                <h3 style="margin:0;font-size:1rem;">Insert File or Link into Markdown</h3>
+                <p id="ed-files-hint" class="muted" style="margin:2px 0 0;font-size:0.82rem;">Click <strong>Insert</strong> to drop a Markdown link at your cursor.</p>
+              </div>
+              <div id="ed-files-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" id="ed-upload-file-btn" class="btn btn-sm">+ Upload File</button>
+                <button type="button" id="ed-add-link-toggle-btn" class="btn btn-sm">+ Add Link</button>
+              </div>
+            </div>
+
+            <div id="ed-add-link-form" class="wiki-link-form hidden">
+              <div class="form-grid-2">
+                <div class="field" style="margin-bottom:0;">
+                  <label for="ed-link-label">Label</label>
+                  <input id="ed-link-label" type="text" placeholder="e.g. Form 205 (Google Drive)" />
+                </div>
+                <div class="field" style="margin-bottom:0;">
+                  <label for="ed-link-url">URL</label>
+                  <input id="ed-link-url" type="url" placeholder="https://drive.google.com/..." />
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px;">
+                <button type="button" id="ed-add-link-cancel-btn" class="btn btn-sm">Cancel</button>
+                <button type="button" id="ed-add-link-save-btn" class="btn btn-sm btn-primary">Save &amp; Insert</button>
+              </div>
+            </div>
+
+            <div id="ed-files-list" class="wiki-files-list"></div>
+          </div>
         </form>
       </section>
     </main>

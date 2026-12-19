@@ -37,16 +37,27 @@ async function api(url, opts = {}) {
 }
 
 function renderProjects() {
-  const grid = $('#projects-grid');
-  if (!projects.length) {
-    grid.innerHTML = `<div class="card">
-      <h2 style="margin-bottom:6px;">No client projects yet</h2>
-      <p class="muted">Click <strong>+ New Project</strong> to add your first client portal.</p>
-    </div>`;
+  const tbody = $('#projects-table tbody');
+  const q = ($('#projects-filter')?.value || '').trim().toLowerCase();
+  const filtered = q
+    ? projects.filter(
+        (p) =>
+          (p.name || '').toLowerCase().includes(q) ||
+          (p.slug || '').toLowerCase().includes(q) ||
+          (p.domain || '').toLowerCase().includes(q)
+      )
+    : projects;
+
+  $('#projects-count').textContent = `${filtered.length} of ${projects.length} project${projects.length === 1 ? '' : 's'}`;
+
+  if (!filtered.length) {
+    tbody.innerHTML = `<tr><td colspan="6" class="muted">${
+      projects.length ? 'No matching projects.' : 'No client projects yet. Click + New Project to add one.'
+    }</td></tr>`;
     return;
   }
 
-  grid.innerHTML = projects
+  tbody.innerHTML = filtered
     .map((p) => {
       const hasAnalytics = Boolean(p.umami_website_id);
       const membersHtml =
@@ -54,39 +65,30 @@ function renderProjects() {
           ? p.members
               .map(
                 (m) =>
-                  `<span class="badge badge-customer">${esc(m.display_name || m.username)} (${esc(m.role)})</span>`
+                  `<span class="badge badge-customer">${esc(m.display_name || m.username)}</span>`
               )
               .join(' ')
-          : '<span class="muted" style="font-size:0.84rem;">No client users assigned yet</span>';
+          : '<span class="muted">None</span>';
 
-      return `<article class="card" style="margin-bottom:0;display:flex;flex-direction:column;gap:12px;">
-        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;">
-          <div>
-            <h2 style="margin:0 0 2px;font-size:1.25rem;">${esc(p.name)}</h2>
-            <div class="muted" style="font-size:0.86rem;">
-              ${p.domain ? `<a href="https://${esc(p.domain)}" target="_blank" rel="noopener">${esc(p.domain)} ↗</a>` : `<code>/portal/${esc(p.slug)}</code>`}
-            </div>
+      return `<tr>
+        <td>
+          <strong>${esc(p.name)}</strong>
+          <div class="muted" style="font-size:0.8rem;">
+            ${p.domain ? `<a href="https://${esc(p.domain)}" target="_blank" rel="noopener">${esc(p.domain)} ↗</a>` : `<code>/portal/${esc(p.slug)}</code>`}
           </div>
-          <span class="badge badge-admin">${esc(p.plan_label || 'Client Portal')}</span>
-        </div>
-
-        <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:0.84rem;color:var(--muted);padding:8px 10px;background:var(--bg);border:1px solid var(--border);border-radius:8px;">
-          <span>Analytics: <strong style="color:${hasAnalytics ? 'var(--ok-text)' : 'var(--muted)'};">${hasAnalytics ? 'Connected' : 'Not linked'}</strong></span>
-          <span>Wiki pages: <strong style="color:var(--text);">${Number(p.wiki_page_count || 0)}</strong></span>
-          <span>Clients: <strong style="color:var(--text);">${Number(p.member_count || 0)}</strong></span>
-        </div>
-
-        <div>
-          <div class="muted" style="font-size:0.78rem;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;margin-bottom:5px;">Assigned Users</div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">${membersHtml}</div>
-        </div>
-
-        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:auto;padding-top:8px;border-top:1px solid var(--border);">
-          <a href="/portal/${encodeURIComponent(p.slug)}" class="btn btn-sm btn-primary">Open Portal (Admin) →</a>
-          <a href="/portal/${encodeURIComponent(p.slug)}?preview=client" class="btn btn-sm">View as Client</a>
+        </td>
+        <td style="font-size:0.86rem;">${esc(p.plan_label || 'Client Portal')}</td>
+        <td>
+          <span class="badge ${hasAnalytics ? 'badge-active' : 'badge-customer'}">${hasAnalytics ? 'Connected' : 'Unlinked'}</span>
+        </td>
+        <td style="font-family:'JetBrains Mono',monospace;font-size:0.85rem;">${Number(p.wiki_page_count || 0)}</td>
+        <td>${membersHtml}</td>
+        <td style="white-space:nowrap;text-align:right;">
+          <a href="/portal/${encodeURIComponent(p.slug)}" class="btn btn-sm btn-primary">Open →</a>
+          <a href="/portal/${encodeURIComponent(p.slug)}?preview=client" class="btn btn-sm">Client View</a>
           <button type="button" class="btn btn-sm" data-edit-project="${esc(p.slug)}">Settings</button>
-        </div>
-      </article>`;
+        </td>
+      </tr>`;
     })
     .join('');
 }
@@ -119,7 +121,9 @@ $('#new-project-btn').addEventListener('click', () => openModal(null));
 $('#proj-modal-close').addEventListener('click', closeModal);
 $('#proj-modal-cancel').addEventListener('click', closeModal);
 
-$('#projects-grid').addEventListener('click', (e) => {
+$('#projects-filter').addEventListener('input', renderProjects);
+
+$('#projects-table').addEventListener('click', (e) => {
   const editBtn = e.target.closest('[data-edit-project]');
   if (editBtn) {
     const proj = projects.find((p) => p.slug === editBtn.dataset.editProject);

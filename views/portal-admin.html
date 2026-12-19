@@ -41,10 +41,30 @@
 
     <div id="admin-msg" class="banner hidden"></div>
 
-    <!-- Projects List -->
-    <div id="projects-grid" class="admin-projects-grid">
-      <div class="card"><span class="muted">Loading projects…</span></div>
-    </div>
+    <!-- Projects Table -->
+    <section class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+        <div class="muted" id="projects-count" style="font-size:0.86rem;">Loading projects…</div>
+        <input id="projects-filter" type="search" placeholder="Filter projects…" class="header-search" />
+      </div>
+      <div class="table-wrap">
+        <table class="data-table" id="projects-table">
+          <thead>
+            <tr>
+              <th>Project</th>
+              <th>Plan</th>
+              <th>Analytics</th>
+              <th>Wiki</th>
+              <th>Assigned Clients</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td colspan="6" class="muted">Loading projects…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
   </main>
 
   <!-- Create / Edit Project Modal -->

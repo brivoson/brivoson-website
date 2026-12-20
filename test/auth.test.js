@@ -14,7 +14,8 @@ process.env.OAUTH_ENABLED = 'false';
 const { createApp } = require('../server');
 const { db } = require('../lib/db');
 const { createSession } = require('../lib/auth');
-const { resolveOAuthUser, unlinkOAuthIdentity } = require('../lib/oauth');
+const { resolveOAuthUser, unlinkOAuthIdentity, verifyGoogleIdToken } = require('../lib/oauth');
+const crypto = require('node:crypto');
 
 let server;
 let baseUrl;
@@ -225,4 +226,64 @@ test('OAuth scaffold: disabled on /api/auth/providers, safe account linking inva
   });
   assert.equal(res2.created, false);
   assert.equal(res2.user.username, 'client1');
+});
+
+test('verifyGoogleIdToken verifies RS256 signature and enforces aud/exp/iss', async () => {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'test-kid-1', use: 'sig', alg: 'RS256' };
+  const signJwt = (payload, hdr = { alg: 'RS256', kid: 'test-kid-1' }) => {
+    const h = Buffer.from(JSON.stringify(hdr)).toString('base64url');
+    const p = Buffer.from(JSON.stringify(payload)).toString('base64url');
+    const sig = crypto.sign('RSA-SHA256', Buffer.from(`${h}.${p}`), privateKey).toString('base64url');
+    return `${h}.${p}.${sig}`;
+  };
+
+  const now = Math.floor(Date.now() / 1000);
+  const validJwt = signJwt({
+    iss: 'https://accounts.google.com',
+    aud: 'test-client-id.apps.googleusercontent.com',
+    sub: '1234567890',
+    email: 'Phil@Brivoson.com',
+    email_verified: true,
+    name: 'Phil Breedlove',
+    exp: now + 3600,
+  });
+
+  const profile = await verifyGoogleIdToken(validJwt, {
+    clientId: 'test-client-id.apps.googleusercontent.com',
+    jwks: [jwk],
+  });
+  assert.deepEqual(profile, {
+    provider: 'google',
+    providerSub: '1234567890',
+    email: 'phil@brivoson.com',
+    emailVerified: true,
+    displayName: 'Phil Breedlove',
+  });
+
+  // Wrong audience rejected
+  await assert.rejects(
+    () => verifyGoogleIdToken(validJwt, { clientId: 'other-client-id', jwks: [jwk] }),
+    /audience mismatch/
+  );
+
+  // Expired token rejected
+  const expiredJwt = signJwt({
+    iss: 'https://accounts.google.com',
+    aud: 'test-client-id.apps.googleusercontent.com',
+    sub: '1234567890',
+    exp: now - 300,
+  });
+  await assert.rejects(
+    () => verifyGoogleIdToken(expiredJwt, { clientId: 'test-client-id.apps.googleusercontent.com', jwks: [jwk] }),
+    /expired/
+  );
+
+  // Tampered payload rejected
+  const parts = validJwt.split('.');
+  const tampered = `${parts[0]}.${Buffer.from('{"sub":"evil"}').toString('base64url')}.${parts[2]}`;
+  await assert.rejects(
+    () => verifyGoogleIdToken(tampered, { clientId: 'test-client-id.apps.googleusercontent.com', jwks: [jwk] }),
+    /signature/
+  );
 });

@@ -133,4 +133,56 @@ $('#register-form').addEventListener('submit', async (e) => {
       showAlert(err.message, 'err');
     }
   }
+
+  initGoogleOAuth();
 })();
+
+async function initGoogleOAuth() {
+  const section = $('#oauth-section');
+  const slot = $('#google-btn-slot');
+  if (!section || !slot) return;
+  let providers;
+  try {
+    providers = await apiJson('/api/auth/providers');
+  } catch {
+    return;
+  }
+  const google = (providers && providers.oauth || []).find((p) => p.id === 'google' && p.clientId);
+  if (!google) return;
+
+  section.classList.remove('hidden');
+  const script = document.createElement('script');
+  script.src = 'https://accounts.google.com/gsi/client';
+  script.async = true;
+  script.defer = true;
+  script.onload = () => {
+    if (!window.google || !window.google.accounts || !window.google.accounts.id) return;
+    window.google.accounts.id.initialize({
+      client_id: google.clientId,
+      ux_mode: 'popup',
+      callback: async (response) => {
+        showAlert('');
+        try {
+          const res = await apiJson('/api/auth/oauth/google', {
+            method: 'POST',
+            body: { credential: response.credential, inviteToken },
+          });
+          if (res.user && res.user.status === 'active') {
+            location.href = safeNext(res.user);
+          } else {
+            showAlert(res.message || 'Account created — awaiting administrator approval.', 'ok');
+          }
+        } catch (err) {
+          showAlert(err.message, 'err');
+        }
+      },
+    });
+    window.google.accounts.id.renderButton(slot, {
+      theme: 'outline',
+      size: 'large',
+      width: 320,
+      text: 'continue_with',
+    });
+  };
+  document.head.appendChild(script);
+}

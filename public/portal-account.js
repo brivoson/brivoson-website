@@ -355,8 +355,67 @@ $('#logout-btn').addEventListener('click', async () => {
     $('#welcome-heading').textContent = me.display_name ? `Welcome, ${me.display_name}` : `Welcome, ${me.username}`;
     $('#whoami-line').innerHTML = `Signed in as <strong>${esc(me.username)}</strong>${me.email ? ` (${esc(me.email)})` : ''} · <span class="badge badge-${esc(me.role)}">${esc(me.role)}</span>`;
     renderMyAccess();
+    renderOAuthLinks(res.oauthIdentities || []);
     await loadAdminData();
   } catch {
     location.href = `/login?next=${encodeURIComponent(location.pathname)}`;
   }
 })();
+
+async function renderOAuthLinks(identities) {
+  const card = $('#oauth-links-card');
+  const listEl = $('#oauth-links-list');
+  const slot = $('#oauth-link-google-slot');
+  const msgEl = $('#oauth-link-msg');
+  if (!card || !listEl || !slot) return;
+
+  let providers;
+  try {
+    providers = await api('/api/auth/providers');
+  } catch {
+    return;
+  }
+  const google = ((providers && providers.oauth) || []).find((p) => p.id === 'google' && p.clientId);
+  if (!google) return;
+
+  card.classList.remove('hidden');
+  const googleLinked = identities.find((i) => i.provider === 'google');
+  if (googleLinked) {
+    listEl.innerHTML = `<div class="banner banner-ok" style="margin:0;">Google linked: <strong>${esc(googleLinked.email || 'Connected')}</strong></div>`;
+    slot.innerHTML = '';
+    return;
+  }
+
+  listEl.innerHTML = '<p class="muted" style="margin:0;">No Google account linked yet.</p>';
+  const script = document.createElement('script');
+  script.src = 'https://accounts.google.com/gsi/client';
+  script.async = true;
+  script.defer = true;
+  script.onload = () => {
+    if (!window.google || !window.google.accounts || !window.google.accounts.id) return;
+    window.google.accounts.id.initialize({
+      client_id: google.clientId,
+      ux_mode: 'popup',
+      callback: async (response) => {
+        if (msgEl) msgEl.textContent = '';
+        try {
+          const updated = await api('/api/auth/oauth/google', {
+            method: 'POST',
+            body: { credential: response.credential, link: true },
+          });
+          renderOAuthLinks(updated.oauthIdentities || []);
+          if (msgEl) msgEl.textContent = 'Google account linked.';
+        } catch (err) {
+          if (msgEl) msgEl.textContent = err.message;
+        }
+      },
+    });
+    window.google.accounts.id.renderButton(slot, {
+      theme: 'outline',
+      size: 'large',
+      width: 280,
+      text: 'continue_with',
+    });
+  };
+  document.head.appendChild(script);
+}

@@ -21,7 +21,14 @@ const {
   requireAdmin,
   getUserAccessSummary,
 } = require('../lib/auth');
-const { SUPPORTED_PROVIDERS, getEnabledProviders, listUserOAuthIdentities } = require('../lib/oauth');
+const {
+  SUPPORTED_PROVIDERS,
+  getEnabledProviders,
+  verifyGoogleIdToken,
+  listUserOAuthIdentities,
+  linkOAuthIdentity,
+  resolveOAuthUser,
+} = require('../lib/oauth');
 
 const router = express.Router();
 
@@ -228,8 +235,8 @@ router.get('/providers', (_req, res) => {
   });
 });
 
-// POST /api/auth/oauth/:provider — backend scaffold for Phase 2 (Google) & Phase 3 (Apple).
-router.post('/oauth/:provider', (req, res) => {
+// POST /api/auth/oauth/:provider — popup OAuth sign-in / registration / account linking.
+router.post('/oauth/:provider', optionalAuth, async (req, res) => {
   const provider = String(req.params.provider || '').toLowerCase();
   if (!SUPPORTED_PROVIDERS.includes(provider)) {
     return res.status(404).json({ error: 'unsupported OAuth provider' });
@@ -238,7 +245,60 @@ router.post('/oauth/:provider', (req, res) => {
   if (!enabled) {
     return res.status(501).json({ error: `${provider} sign-in is not enabled yet` });
   }
-  return res.status(501).json({ error: `${provider} token verification not yet implemented` });
+  if (provider !== 'google') {
+    return res.status(501).json({ error: `${provider} token verification not yet implemented` });
+  }
+
+  const { credential = '', inviteToken = '' } = req.body || {};
+  let profile;
+  try {
+    profile = await verifyGoogleIdToken(credential);
+  } catch (err) {
+    return res.status(401).json({ error: err.message || 'invalid Google credential' });
+  }
+
+  // If already signed in and explicitly linking (no invite token), attach Google to current user.
+  if (req.user && !inviteToken && req.body && req.body.link === true) {
+    try {
+      linkOAuthIdentity(req.user.id, profile);
+      return res.json({
+        linked: true,
+        user: req.user,
+        oauthIdentities: listUserOAuthIdentities(req.user.id),
+      });
+    } catch (err) {
+      return res.status(409).json({ error: err.message });
+    }
+  }
+
+  let inviteRow = null;
+  if (inviteToken) {
+    inviteRow = db.prepare('SELECT * FROM invite_tokens WHERE token = ?').get(String(inviteToken).trim());
+    if (!inviteRow) return res.status(400).json({ error: 'invalid invite link' });
+    const hydrated = hydrateInvite(inviteRow);
+    if (!hydrated.usable) {
+      return res.status(410).json({ error: hydrated.used_at ? 'invite link already used' : 'invite link expired' });
+    }
+  }
+
+  const { user, created } = resolveOAuthUser({
+    ...profile,
+    inviteRow,
+    applyProjectGrants,
+  });
+
+  if (user.status !== 'active') {
+    if (created) {
+      return res.status(201).json({
+        user,
+        message: 'Account created — awaiting administrator approval.',
+      });
+    }
+    return res.status(403).json({ error: 'account awaiting administrator approval' });
+  }
+
+  setSessionCookie(res, req, createSession(user.id));
+  res.status(created ? 201 : 200).json({ user, access: getUserAccessSummary(user) });
 });
 
 // GET /api/auth/session — non-401 session check for public navbars & subdomain widgets.

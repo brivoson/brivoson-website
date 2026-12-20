@@ -7,6 +7,9 @@ const {
   verifyPassword,
   createSession,
   destroySession,
+  destroyUserSessions,
+  sessionUser,
+  getUserProjects,
   cookieOpts,
   requireAuth,
   requireAdmin,
@@ -199,7 +202,39 @@ router.post('/logout', (req, res) => {
     destroySession(req.cookies[SESSION_COOKIE]);
   }
   res.clearCookie(SESSION_COOKIE, cookieOpts(req, { includeMaxAge: false }));
+  // Also clear any legacy host-only cookie set before SESSION_COOKIE_DOMAIN was enabled.
+  res.clearCookie(SESSION_COOKIE, cookieOpts(req, { includeMaxAge: false, includeDomain: false }));
   res.status(204).end();
+});
+
+// POST /api/auth/introspect — internal server-to-server session verification for subdomains
+// (e.g. task.brivoson.com). Protected by AUTH_INTROSPECT_SECRET so revocation, password
+// resets, and disabling accounts on brivoson.com take effect immediately across subdomains.
+router.post('/introspect', (req, res) => {
+  const secret = (process.env.AUTH_INTROSPECT_SECRET || '').trim();
+  if (!secret) return res.status(503).json({ error: 'introspection not configured' });
+  const auth = req.headers.authorization || '';
+  const provided = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  const a = Buffer.from(provided);
+  const b = Buffer.from(secret);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+  const token = req.body && typeof req.body.token === 'string' ? req.body.token : '';
+  const user = sessionUser(token);
+  if (!user) return res.json({ active: false });
+  const projects = getUserProjects(user).map((p) => p.slug);
+  res.json({
+    active: true,
+    user: {
+      id: user.id,
+      username: user.username,
+      email: user.email,
+      display_name: user.display_name,
+      role: user.role,
+      projects,
+    },
+  });
 });
 
 // GET /api/auth/me
@@ -221,6 +256,9 @@ router.post('/change-password', requireAuth, (req, res) => {
     return res.status(401).json({ error: 'current password is incorrect' });
   }
   db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPassword), req.user.id);
+  // Revoke all existing sessions (including subdomains) and rotate this browser's session.
+  destroyUserSessions(req.user.id);
+  res.cookie(SESSION_COOKIE, createSession(req.user.id), cookieOpts(req));
   res.json({ ok: true });
 });
 
@@ -271,7 +309,10 @@ router.patch('/users/:id', requireAuth, requireAdmin, (req, res) => {
     return res.status(400).json({ error: 'cannot demote or deactivate your own account' });
   }
 
-  if (status !== undefined) db.prepare('UPDATE users SET status = ? WHERE id = ?').run(status, user.id);
+  if (status !== undefined) {
+    db.prepare('UPDATE users SET status = ? WHERE id = ?').run(status, user.id);
+    if (status !== 'active') destroyUserSessions(user.id);
+  }
   if (role !== undefined) db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, user.id);
   if (email !== undefined) db.prepare('UPDATE users SET email = ? WHERE id = ?').run(String(email).trim(), user.id);
   if (display_name !== undefined) {

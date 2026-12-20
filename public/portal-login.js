@@ -33,6 +33,14 @@ $('#tab-register').addEventListener('click', () => setTab('register'));
 
 function safeNext(user) {
   if (nextUrl && nextUrl.startsWith('/') && !nextUrl.startsWith('//')) return nextUrl;
+  if (nextUrl) {
+    try {
+      const u = new URL(nextUrl);
+      if (u.protocol === 'https:' && (u.hostname === 'brivoson.com' || u.hostname.endsWith('.brivoson.com'))) {
+        return u.href;
+      }
+    } catch { /* ignore invalid URL */ }
+  }
   return '/portal';
 }
 

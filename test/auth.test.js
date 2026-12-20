@@ -287,3 +287,33 @@ test('verifyGoogleIdToken verifies RS256 signature and enforces aud/exp/iss', as
     /signature/
   );
 });
+
+test('GET /api/auth/staff returns active admins/staff with valid secret and rejects unauthorized', async () => {
+  const unauth = await fetch(`${baseUrl}/api/auth/staff`);
+  assert.equal(unauth.status, 401);
+
+  const wrong = await fetch(`${baseUrl}/api/auth/staff`, {
+    headers: { authorization: 'Bearer wrong-secret' },
+  });
+  assert.equal(wrong.status, 401);
+
+  // Add another active admin and a pending admin to verify filtering
+  db.prepare(
+    "INSERT INTO users (username, email, email_verified, display_name, password_hash, role, status) VALUES ('luke', 'luke@brivoson.com', 1, 'Luke Brivoson', '', 'admin', 'active')"
+  ).run();
+  db.prepare(
+    "INSERT INTO users (username, email, email_verified, display_name, password_hash, role, status) VALUES ('pendingadmin', 'p@brivoson.com', 1, 'Pending Admin', '', 'admin', 'pending')"
+  ).run();
+
+  const ok = await fetch(`${baseUrl}/api/auth/staff`, {
+    headers: { authorization: 'Bearer test-introspect-secret' },
+  });
+  assert.equal(ok.status, 200);
+  const body = await ok.json();
+  assert.ok(Array.isArray(body.staff));
+  const usernames = body.staff.map((u) => u.username);
+  assert.ok(usernames.includes('phil'));
+  assert.ok(usernames.includes('luke'));
+  assert.ok(!usernames.includes('client1'));
+  assert.ok(!usernames.includes('pendingadmin'));
+});

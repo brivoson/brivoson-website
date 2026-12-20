@@ -365,6 +365,36 @@ router.post('/introspect', (req, res) => {
   });
 });
 
+// GET /api/auth/staff — internal server-to-server directory of active Brivoson employees (admins/staff)
+// for subdomains like task.brivoson.com to populate assignee pickers. Protected by AUTH_INTROSPECT_SECRET.
+router.get('/staff', (req, res) => {
+  const secret = (process.env.AUTH_INTROSPECT_SECRET || '').trim();
+  if (!secret) return res.status(503).json({ error: 'introspection not configured' });
+  const auth = req.headers.authorization || '';
+  const provided = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  const a = Buffer.from(provided);
+  const b = Buffer.from(secret);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({ error: 'unauthorized' });
+  }
+  const rows = db
+    .prepare(
+      `SELECT id, username, display_name, email, role
+       FROM users
+       WHERE status = 'active' AND role IN ('admin', 'staff')
+       ORDER BY LOWER(COALESCE(NULLIF(display_name, ''), username))`
+    )
+    .all();
+  res.json({
+    staff: rows.map((u) => ({
+      id: u.id,
+      username: u.username,
+      name: (u.display_name || '').trim() || u.username,
+      role: u.role,
+    })),
+  });
+});
+
 // GET /api/auth/me
 router.get('/me', requireAuth, (req, res) => {
   // Seamlessly upgrade any legacy bv_sid cookie to bv_session on SESSION_COOKIE_DOMAIN (.brivoson.com).

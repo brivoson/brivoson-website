@@ -41,7 +41,7 @@ function safeNext(user) {
       }
     } catch { /* ignore invalid URL */ }
   }
-  return '/portal';
+  return user && user.role === 'admin' ? '/portal/admin' : '/portal';
 }
 
 async function apiJson(url, opts = {}) {
@@ -101,9 +101,9 @@ $('#register-form').addEventListener('submit', async (e) => {
   // If already logged in and not opening a fresh invite, send them straight to their portal.
   if (!inviteToken) {
     try {
-      const me = await apiJson('/api/auth/me');
-      if (me && me.user) {
-        location.href = safeNext(me.user);
+      const sess = await apiJson('/api/auth/session');
+      if (sess && sess.authenticated && sess.user) {
+        location.href = safeNext(sess.user);
         return;
       }
     } catch {}

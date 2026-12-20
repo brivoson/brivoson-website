@@ -8,10 +8,41 @@
 
 document.addEventListener('DOMContentLoaded', () => {
   initMobileNav();
+  initAuthNav();
   initFaqAccordion();
   initAuditForm();
   initChatWidget();
 });
+
+async function initAuthNav() {
+  const loginLink = document.querySelector('.nav-actions a[href="/login"]');
+  if (!loginLink) return;
+  try {
+    const res = await fetch('/api/auth/session', { credentials: 'same-origin' });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data || !data.authenticated || !data.user) return;
+
+    const portalHref = data.user.role === 'admin' ? '/portal/admin' : '/portal';
+    loginLink.href = portalHref;
+    loginLink.textContent = 'Portal';
+
+    const signOutBtn = document.createElement('button');
+    signOutBtn.type = 'button';
+    signOutBtn.className = 'btn btn-secondary btn-sm';
+    signOutBtn.textContent = 'Sign Out';
+    signOutBtn.addEventListener('click', async () => {
+      signOutBtn.disabled = true;
+      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' }).catch(() => {});
+      loginLink.href = '/login';
+      loginLink.textContent = 'Sign In';
+      signOutBtn.remove();
+    });
+    loginLink.insertAdjacentElement('afterend', signOutBtn);
+  } catch {
+    /* ignore network errors on public navbar */
+  }
+}
 
 function initMobileNav() {
   const toggle = document.querySelector('.nav-toggle');

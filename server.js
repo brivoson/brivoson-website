@@ -7,7 +7,7 @@ const cookieParser = require('cookie-parser');
 const nodemailer = require('nodemailer');
 
 const config = require('./config');
-const { SESSION_COOKIE, sessionUser } = require('./lib/auth');
+const { sessionUserFromReq } = require('./lib/auth');
 const authRoutes = require('./routes/auth');
 const portalRoutes = require('./routes/portal');
 const adminWikiRoutes = require('./routes/admin-wiki');
@@ -143,6 +143,7 @@ function createApp(overrides = {}) {
   const contactLimiter = createRateLimiter({ windowMs: 60_000, max: 8 });
 
   const app = express();
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '2mb' }));
   app.use(cookieParser());
 
@@ -175,7 +176,7 @@ function createApp(overrides = {}) {
   const accountHtml = injectAssetVersions(fs.readFileSync(path.join(viewsDir, 'account.html'), 'utf8'), assetHashes);
 
   app.get(['/portal/admin/wiki', '/portal/admin/wiki/:space', '/portal/admin/wiki/:space/:page'], (req, res) => {
-    const user = sessionUser(req.cookies && req.cookies[SESSION_COOKIE]);
+    const user = sessionUserFromReq(req);
     if (!user) return res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
     if (user.role !== 'admin') return res.redirect(302, '/portal');
     res.set('Cache-Control', 'no-cache, must-revalidate');
@@ -183,7 +184,7 @@ function createApp(overrides = {}) {
   });
 
   app.get('/portal/admin', (req, res) => {
-    const user = sessionUser(req.cookies && req.cookies[SESSION_COOKIE]);
+    const user = sessionUserFromReq(req);
     if (!user) return res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
     if (user.role !== 'admin') return res.redirect(302, '/portal');
     res.set('Cache-Control', 'no-cache, must-revalidate');
@@ -191,14 +192,14 @@ function createApp(overrides = {}) {
   });
 
   app.get(['/portal', '/portal/:slug'], (req, res) => {
-    const user = sessionUser(req.cookies && req.cookies[SESSION_COOKIE]);
+    const user = sessionUserFromReq(req);
     if (!user) return res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
     res.set('Cache-Control', 'no-cache, must-revalidate');
     res.type('html').send(portalHtml);
   });
 
   app.get('/account', (req, res) => {
-    const user = sessionUser(req.cookies && req.cookies[SESSION_COOKIE]);
+    const user = sessionUserFromReq(req);
     if (!user) return res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
     res.set('Cache-Control', 'no-cache, must-revalidate');
     res.type('html').send(accountHtml);

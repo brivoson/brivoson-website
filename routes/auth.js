@@ -3,18 +3,25 @@ const express = require('express');
 const { db } = require('../lib/db');
 const {
   SESSION_COOKIE,
+  LEGACY_SESSION_COOKIE,
   hashPassword,
   verifyPassword,
   createSession,
   destroySession,
   destroyUserSessions,
   sessionUser,
+  readAllCookieValues,
+  setSessionCookie,
+  clearSessionCookies,
   getUserProjects,
-  cookieOpts,
+  getUserAppGrants,
+  canAccessApp,
+  optionalAuth,
   requireAuth,
   requireAdmin,
   getUserAccessSummary,
 } = require('../lib/auth');
+const { SUPPORTED_PROVIDERS, getEnabledProviders, listUserOAuthIdentities } = require('../lib/oauth');
 
 const router = express.Router();
 
@@ -130,12 +137,16 @@ router.post('/register', (req, res) => {
     status = 'active';
   }
 
+  const finalEmail = trimmedEmail || (inviteRow ? inviteRow.email : '');
+  const emailVerified =
+    inviteRow && inviteRow.email && finalEmail && inviteRow.email.toLowerCase() === finalEmail.toLowerCase() ? 1 : 0;
+
   const createTx = db.transaction(() => {
     const info = db
       .prepare(
-        'INSERT INTO users (username, email, display_name, password_hash, role, status) VALUES (?, ?, ?, ?, ?, ?)'
+        'INSERT INTO users (username, email, email_verified, display_name, password_hash, role, status) VALUES (?, ?, ?, ?, ?, ?, ?)'
       )
-      .run(trimmedUser, trimmedEmail || (inviteRow ? inviteRow.email : ''), trimmedName, hashPassword(password), role, status);
+      .run(trimmedUser, finalEmail, emailVerified, trimmedName, hashPassword(password), role, status);
 
     const userId = info.lastInsertRowid;
     if (inviteRow) {
@@ -150,11 +161,11 @@ router.post('/register', (req, res) => {
 
   const userId = createTx();
   const user = db
-    .prepare('SELECT id, username, email, display_name, role, status, created_at FROM users WHERE id = ?')
+    .prepare('SELECT id, username, email, email_verified, display_name, role, status, created_at FROM users WHERE id = ?')
     .get(userId);
 
   if (status === 'active') {
-    res.cookie(SESSION_COOKIE, createSession(user.id), cookieOpts(req));
+    setSessionCookie(res, req, createSession(user.id));
     return res.status(201).json({ user, access: getUserAccessSummary(user) });
   }
 
@@ -183,11 +194,12 @@ router.post('/login', (req, res) => {
     return res.status(403).json({ error: 'account awaiting administrator approval' });
   }
 
-  res.cookie(SESSION_COOKIE, createSession(user.id), cookieOpts(req));
+  setSessionCookie(res, req, createSession(user.id));
   const safeUser = {
     id: user.id,
     username: user.username,
     email: user.email,
+    email_verified: user.email_verified,
     display_name: user.display_name,
     role: user.role,
     status: user.status,
@@ -196,14 +208,63 @@ router.post('/login', (req, res) => {
   res.json({ user: safeUser, access: getUserAccessSummary(safeUser) });
 });
 
-// POST /api/auth/logout
+// POST /api/auth/logout — destroys all session tokens present (current + legacy) across subdomains.
 router.post('/logout', (req, res) => {
-  if (req.cookies && req.cookies[SESSION_COOKIE]) {
-    destroySession(req.cookies[SESSION_COOKIE]);
+  for (const tok of [
+    ...readAllCookieValues(req, SESSION_COOKIE),
+    ...readAllCookieValues(req, LEGACY_SESSION_COOKIE),
+  ]) {
+    destroySession(tok);
   }
-  res.clearCookie(SESSION_COOKIE, cookieOpts(req, { includeMaxAge: false }));
-  // Also clear any legacy host-only cookie set before SESSION_COOKIE_DOMAIN was enabled.
-  res.clearCookie(SESSION_COOKIE, cookieOpts(req, { includeMaxAge: false, includeDomain: false }));
+  clearSessionCookies(res, req);
+  res.status(204).end();
+});
+
+// GET /api/auth/providers — advertises enabled sign-in methods (OAuth stays empty until enabled).
+router.get('/providers', (_req, res) => {
+  res.json({
+    password: true,
+    oauth: getEnabledProviders(),
+  });
+});
+
+// POST /api/auth/oauth/:provider — backend scaffold for Phase 2 (Google) & Phase 3 (Apple).
+router.post('/oauth/:provider', (req, res) => {
+  const provider = String(req.params.provider || '').toLowerCase();
+  if (!SUPPORTED_PROVIDERS.includes(provider)) {
+    return res.status(404).json({ error: 'unsupported OAuth provider' });
+  }
+  const enabled = getEnabledProviders().some((p) => p.id === provider);
+  if (!enabled) {
+    return res.status(501).json({ error: `${provider} sign-in is not enabled yet` });
+  }
+  return res.status(501).json({ error: `${provider} token verification not yet implemented` });
+});
+
+// GET /api/auth/session — non-401 session check for public navbars & subdomain widgets.
+router.get('/session', optionalAuth, (req, res) => {
+  if (!req.user) return res.json({ authenticated: false, user: null });
+  if (req.sessionFromLegacy && req.sessionToken) {
+    setSessionCookie(res, req, req.sessionToken);
+  }
+  res.json({
+    authenticated: true,
+    user: req.user,
+    access: getUserAccessSummary(req.user),
+  });
+});
+
+// GET /api/auth/check — lightweight endpoint for Nginx `auth_request` on internal subdomains
+// (e.g. finance.brivoson.com?role=admin or ?app=finance).
+router.get('/check', optionalAuth, (req, res) => {
+  if (!req.user) return res.status(401).end();
+  const requiredRole = typeof req.query.role === 'string' ? req.query.role.trim() : '';
+  const requiredApp = typeof req.query.app === 'string' ? req.query.app.trim() : '';
+  if (requiredRole && req.user.role !== requiredRole) return res.status(403).end();
+  if (requiredApp && !canAccessApp(req.user, requiredApp)) return res.status(403).end();
+  res.set('X-Auth-User', req.user.username);
+  res.set('X-Auth-Role', req.user.role);
+  if (req.user.email) res.set('X-Auth-Email', req.user.email);
   res.status(204).end();
 });
 
@@ -221,30 +282,40 @@ router.post('/introspect', (req, res) => {
     return res.status(401).json({ error: 'unauthorized' });
   }
   const token = req.body && typeof req.body.token === 'string' ? req.body.token : '';
+  const requiredApp = req.body && typeof req.body.app === 'string' ? req.body.app.trim() : '';
   const user = sessionUser(token);
   if (!user) return res.json({ active: false });
+  if (requiredApp && !canAccessApp(user, requiredApp)) {
+    return res.json({ active: false, reason: 'forbidden' });
+  }
   const projects = getUserProjects(user).map((p) => p.slug);
+  const apps = getUserAppGrants(user);
   res.json({
     active: true,
     user: {
       id: user.id,
       username: user.username,
       email: user.email,
+      email_verified: Boolean(user.email_verified),
       display_name: user.display_name,
       role: user.role,
       projects,
+      apps,
     },
   });
 });
 
 // GET /api/auth/me
 router.get('/me', requireAuth, (req, res) => {
-  // Promote any legacy host-only bv_sid cookie to SESSION_COOKIE_DOMAIN (.brivoson.com)
-  // so subdomains like task.brivoson.com immediately see the session without re-logging in.
-  if (process.env.SESSION_COOKIE_DOMAIN && req.cookies && req.cookies[SESSION_COOKIE]) {
-    res.cookie(SESSION_COOKIE, req.cookies[SESSION_COOKIE], cookieOpts(req));
+  // Seamlessly upgrade any legacy bv_sid cookie to bv_session on SESSION_COOKIE_DOMAIN (.brivoson.com).
+  if (req.sessionFromLegacy && req.sessionToken) {
+    setSessionCookie(res, req, req.sessionToken);
   }
-  res.json({ user: req.user, access: getUserAccessSummary(req.user) });
+  res.json({
+    user: req.user,
+    access: getUserAccessSummary(req.user),
+    oauthIdentities: listUserOAuthIdentities(req.user.id),
+  });
 });
 
 // POST /api/auth/change-password
@@ -263,7 +334,7 @@ router.post('/change-password', requireAuth, (req, res) => {
   db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(newPassword), req.user.id);
   // Revoke all existing sessions (including subdomains) and rotate this browser's session.
   destroyUserSessions(req.user.id);
-  res.cookie(SESSION_COOKIE, createSession(req.user.id), cookieOpts(req));
+  setSessionCookie(res, req, createSession(req.user.id));
   res.json({ ok: true });
 });
 

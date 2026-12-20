@@ -239,6 +239,11 @@ router.post('/introspect', (req, res) => {
 
 // GET /api/auth/me
 router.get('/me', requireAuth, (req, res) => {
+  // Promote any legacy host-only bv_sid cookie to SESSION_COOKIE_DOMAIN (.brivoson.com)
+  // so subdomains like task.brivoson.com immediately see the session without re-logging in.
+  if (process.env.SESSION_COOKIE_DOMAIN && req.cookies && req.cookies[SESSION_COOKIE]) {
+    res.cookie(SESSION_COOKIE, req.cookies[SESSION_COOKIE], cookieOpts(req));
+  }
   res.json({ user: req.user, access: getUserAccessSummary(req.user) });
 });
 

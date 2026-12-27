@@ -7,10 +7,12 @@ const cookieParser = require('cookie-parser');
 const nodemailer = require('nodemailer');
 
 const config = require('./config');
-const { sessionUserFromReq } = require('./lib/auth');
+const { sessionUserFromReq, requireAuth } = require('./lib/auth');
+const { getUserGroups, getUserPermissions } = require('./lib/tokens');
 const authRoutes = require('./routes/auth');
 const portalRoutes = require('./routes/portal');
 const adminWikiRoutes = require('./routes/admin-wiki');
+const adminTokensRoutes = require('./routes/admin-tokens');
 
 const MAX_CHAT_LEN = 1500;
 const CONV_COOKIE = 'bv_chat_conv';
@@ -27,6 +29,7 @@ const VERSIONED_ASSETS = [
   'portal-admin-shell.js',
   'portal-admin-users.js',
   'portal-admin-wiki.js',
+  'portal-admin-tokens.js',
 ];
 // Single source of truth for pages: clean route -> template in views/ (not publicly served).
 const PAGES = [
@@ -180,7 +183,19 @@ function createApp(overrides = {}) {
     fs.readFileSync(path.join(viewsDir, 'portal-admin-wiki.html'), 'utf8'),
     assetHashes
   );
+  const portalAdminTokensHtml = injectAssetVersions(
+    fs.readFileSync(path.join(viewsDir, 'portal-admin-tokens.html'), 'utf8'),
+    assetHashes
+  );
   const accountHtml = injectAssetVersions(fs.readFileSync(path.join(viewsDir, 'account.html'), 'utf8'), assetHashes);
+
+  app.get('/portal/admin/tokens', (req, res) => {
+    const user = sessionUserFromReq(req);
+    if (!user) return res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
+    if (user.role !== 'admin') return res.redirect(302, '/portal');
+    res.set('Cache-Control', 'no-cache, must-revalidate');
+    res.type('html').send(portalAdminTokensHtml);
+  });
 
   app.get(['/portal/admin/wiki', '/portal/admin/wiki/:space', '/portal/admin/wiki/:space/:page'], (req, res) => {
     const user = sessionUserFromReq(req);
@@ -220,8 +235,18 @@ function createApp(overrides = {}) {
     res.type('html').send(accountHtml);
   });
 
-  // Auth, Portal & Admin Wiki JSON APIs
+  // Auth, Portal, Tokens & Admin Wiki JSON APIs
   app.use('/api/auth', authRoutes);
+  app.get('/api/tokens/me', requireAuth, (req, res) => {
+    res.json({
+      auth_kind: req.authKind || 'session',
+      user: req.user,
+      groups: req.user && req.user.id ? getUserGroups(req.user.id) : [],
+      permissions: req.user && req.user.id ? getUserPermissions(req.user) : [],
+      token: req.apiToken || null,
+    });
+  });
+  app.use('/api/portal/admin/tokens', adminTokensRoutes);
   app.use('/api/portal/admin/wiki', adminWikiRoutes);
   app.use('/api/portal', portalRoutes);
 

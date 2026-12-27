@@ -29,6 +29,13 @@ const {
   linkOAuthIdentity,
   resolveOAuthUser,
 } = require('../lib/oauth');
+const {
+  ensureDefaultUserGroup,
+  getUserGroups,
+  getUserPermissions,
+  revokeUserTokens,
+  logAudit,
+} = require('../lib/tokens');
 
 const router = express.Router();
 
@@ -156,6 +163,7 @@ router.post('/register', (req, res) => {
       .run(trimmedUser, finalEmail, emailVerified, trimmedName, hashPassword(password), role, status);
 
     const userId = info.lastInsertRowid;
+    ensureDefaultUserGroup(userId, role);
     if (inviteRow) {
       applyProjectGrants(userId, parseJsonArray(inviteRow.project_grants_json));
       db.prepare("UPDATE invite_tokens SET used_by = ?, used_at = datetime('now') WHERE token = ?").run(
@@ -403,6 +411,8 @@ router.get('/me', requireAuth, (req, res) => {
   }
   res.json({
     user: req.user,
+    groups: getUserGroups(req.user.id),
+    permissions: getUserPermissions(req.user),
     access: getUserAccessSummary(req.user),
     oauthIdentities: listUserOAuthIdentities(req.user.id),
   });
@@ -477,9 +487,21 @@ router.patch('/users/:id', requireAuth, requireAdmin, (req, res) => {
 
   if (status !== undefined) {
     db.prepare('UPDATE users SET status = ? WHERE id = ?').run(status, user.id);
-    if (status !== 'active') destroyUserSessions(user.id);
+    if (status !== 'active') {
+      destroyUserSessions(user.id);
+      const revokedCount = revokeUserTokens(user.id);
+      logAudit(req, {
+        action: 'user.deactivate',
+        targetType: 'user',
+        targetId: String(user.id),
+        details: { username: user.username, revoked_tokens: revokedCount },
+      });
+    }
   }
-  if (role !== undefined) db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, user.id);
+  if (role !== undefined) {
+    db.prepare('UPDATE users SET role = ? WHERE id = ?').run(role, user.id);
+    ensureDefaultUserGroup(user.id, role);
+  }
   if (email !== undefined) db.prepare('UPDATE users SET email = ? WHERE id = ?').run(String(email).trim(), user.id);
   if (display_name !== undefined) {
     db.prepare('UPDATE users SET display_name = ? WHERE id = ?').run(String(display_name).trim(), user.id);

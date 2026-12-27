@@ -4,7 +4,8 @@ const path = require('path');
 const express = require('express');
 const multer = require('multer');
 const { db, WIKI_FILES_DIR } = require('../lib/db');
-const { requireAuth, requireAdmin } = require('../lib/auth');
+const { requireAuth, requirePermission } = require('../lib/auth');
+const { logAudit } = require('../lib/tokens');
 
 const router = express.Router();
 
@@ -109,7 +110,13 @@ function seedSpaceStarterPages(spaceSlug, spaceName, actor) {
   }
 }
 
-router.use(requireAuth, requireAdmin);
+router.use(requireAuth);
+
+// Require wiki:read for GET/HEAD, and wiki:write for all mutations.
+router.use((req, res, next) => {
+  const perm = req.method === 'GET' || req.method === 'HEAD' ? 'wiki:read' : 'wiki:write';
+  return requirePermission(perm)(req, res, next);
+});
 
 // GET /api/portal/admin/wiki/spaces
 router.get('/spaces', (_req, res) => {
@@ -180,6 +187,7 @@ router.delete('/spaces/:space', (req, res) => {
   const info = db.prepare('DELETE FROM wiki_spaces WHERE slug = ?').run(req.params.space);
   if (!info.changes) return res.status(404).json({ error: 'space not found' });
   removeDiskFiles(files.map((f) => f.storage_name));
+  logAudit(req, { action: 'wiki.space.delete', targetType: 'wiki_space', targetId: req.params.space });
   res.status(204).end();
 });
 
@@ -286,6 +294,11 @@ router.delete('/spaces/:space/pages/:slug', (req, res) => {
     .all(page.id);
   db.prepare('DELETE FROM wiki_pages WHERE id = ?').run(page.id);
   removeDiskFiles(files.map((f) => f.storage_name));
+  logAudit(req, {
+    action: 'wiki.page.delete',
+    targetType: 'wiki_page',
+    targetId: `${req.params.space}/${req.params.slug}`,
+  });
   res.status(204).end();
 });
 

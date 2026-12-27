@@ -17,6 +17,7 @@ const CONV_COOKIE = 'bv_chat_conv';
 const VERSIONED_ASSETS = [
   'styles.css',
   'script.js',
+  'theme.js',
   'favicon.svg',
   'portal.css',
   'portal-login.js',

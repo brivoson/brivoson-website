@@ -83,6 +83,7 @@
           <div class="admin-user-name">${esc(displayName)}</div>
           ${userEmail ? `<div class="admin-user-sub">${esc(userEmail)}</div>` : ''}
         </div>
+        <button type="button" class="admin-nav-item admin-nav-btn" data-theme-toggle data-theme-label="1"></button>
         <a href="/account" class="admin-nav-item">
           <span class="admin-nav-icon">${ICONS.account}</span>
           <span class="admin-nav-label">My Account</span>
@@ -93,6 +94,8 @@
         </button>
       </div>
     `;
+
+    if (window.brivosonTheme) window.brivosonTheme.sync();
 
     const closeBtn = document.getElementById('admin-sidebar-close');
     if (closeBtn) closeBtn.addEventListener('click', closeDrawer);

@@ -53,7 +53,7 @@
 
     sidebar.innerHTML = `
       <div class="admin-sidebar-head">
-        <a href="/portal/admin" class="portal-brand">
+        <a href="/" class="portal-brand" title="Back to brivoson.com">
           <img src="/favicon.svg" alt="" width="28" height="28" />
           <span>Brivoson Admin</span>
         </a>

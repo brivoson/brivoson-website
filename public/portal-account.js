@@ -86,7 +86,6 @@ $('#logout-btn').addEventListener('click', async () => {
     myAccess = res.access || { spaces: [], pages: [], projects: [] };
 
     if (me.role === 'admin') {
-      $('#account-brand-link').href = '/portal/admin';
       $('#account-brand-text').textContent = 'Brivoson Admin';
       $('#nav-admin-back').classList.remove('hidden');
       $('#nav-client-portal').classList.add('hidden');

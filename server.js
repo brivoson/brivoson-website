@@ -14,6 +14,9 @@ const portalRoutes = require('./routes/portal');
 const adminWikiRoutes = require('./routes/admin-wiki');
 const adminTokensRoutes = require('./routes/admin-tokens');
 const createDeployRouter = require('./routes/admin-deploy');
+const adminTasksRoutes = require('./routes/admin-tasks');
+const createAdminChatbotsRouter = require('./routes/admin-chatbots');
+const createChatbotPublicRouter = require('./routes/chatbot-public');
 
 const MAX_CHAT_LEN = 1500;
 const CONV_COOKIE = 'bv_chat_conv';
@@ -31,6 +34,8 @@ const VERSIONED_ASSETS = [
   'portal-admin-users.js',
   'portal-admin-wiki.js',
   'portal-admin-tokens.js',
+  'portal-admin-tasks.js',
+  'portal-admin-chatbots.js',
 ];
 // Single source of truth for pages: clean route -> template in views/ (not publicly served).
 const PAGES = [
@@ -188,7 +193,31 @@ function createApp(overrides = {}) {
     fs.readFileSync(path.join(viewsDir, 'portal-admin-tokens.html'), 'utf8'),
     assetHashes
   );
+  const portalAdminTasksHtml = injectAssetVersions(
+    fs.readFileSync(path.join(viewsDir, 'portal-admin-tasks.html'), 'utf8'),
+    assetHashes
+  );
+  const portalAdminChatbotsHtml = injectAssetVersions(
+    fs.readFileSync(path.join(viewsDir, 'portal-admin-chatbots.html'), 'utf8'),
+    assetHashes
+  );
   const accountHtml = injectAssetVersions(fs.readFileSync(path.join(viewsDir, 'account.html'), 'utf8'), assetHashes);
+
+  app.get('/portal/admin/tasks', (req, res) => {
+    const user = sessionUserFromReq(req);
+    if (!user) return res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
+    if (user.role !== 'admin') return res.redirect(302, '/portal');
+    res.set('Cache-Control', 'no-cache, must-revalidate');
+    res.type('html').send(portalAdminTasksHtml);
+  });
+
+  app.get('/portal/admin/chatbots', (req, res) => {
+    const user = sessionUserFromReq(req);
+    if (!user) return res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
+    if (user.role !== 'admin') return res.redirect(302, '/portal');
+    res.set('Cache-Control', 'no-cache, must-revalidate');
+    res.type('html').send(portalAdminChatbotsHtml);
+  });
 
   app.get('/portal/admin/tokens', (req, res) => {
     const user = sessionUserFromReq(req);
@@ -249,6 +278,9 @@ function createApp(overrides = {}) {
   });
   app.use('/api/portal/admin/tokens', adminTokensRoutes);
   app.use('/api/portal/admin/deploy', createDeployRouter(cfg));
+  app.use('/api/portal/admin/tasks', adminTasksRoutes);
+  app.use('/api/portal/admin/chatbots', createAdminChatbotsRouter(cfg));
+  app.use('/api/chatbots/v1', createChatbotPublicRouter(cfg));
   app.use('/api/portal/admin/wiki', adminWikiRoutes);
   app.use('/api/portal', portalRoutes);
 

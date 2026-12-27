@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tasks — Brivoson Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/portal.css" />
+  <style>
+    .mono { font-family: 'JetBrains Mono', monospace; font-size: 0.82rem; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 600; background: rgba(99,102,241,0.12); }
+    .prio-urgent { background: rgba(239,68,68,0.16); color: #dc2626; }
+    .prio-high { background: rgba(245,158,11,0.18); color: #b45309; }
+    .status-done { opacity: 0.65; }
+    .filters-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+    .filters-bar select, .filters-bar input { width: auto; min-width: 130px; }
+  </style>
+</head>
+<body>
+  <div class="admin-layout">
+    <aside id="admin-sidebar" class="admin-sidebar" data-active="tasks"></aside>
+
+    <div class="admin-content">
+      <header class="admin-mobile-bar">
+        <a href="/" class="portal-brand" title="Back to brivoson.com">
+          <img src="/favicon.svg" alt="" width="26" height="26" />
+          <span>Brivoson Admin</span>
+        </a>
+        <div class="admin-mobile-actions">
+          <button type="button" class="admin-menu-btn" data-theme-toggle aria-label="Toggle dark mode"></button>
+          <button type="button" id="admin-menu-toggle" class="admin-menu-btn" aria-label="Open navigation"></button>
+        </div>
+      </header>
+
+      <main class="portal-container">
+        <div class="portal-hero-row">
+          <div>
+            <h1 style="margin-bottom:4px;">Tasks</h1>
+            <p class="muted" style="margin:0;">Unified task, bug, and feature tracker across all Brivoson and client projects.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="new-task-btn" class="btn btn-sm btn-primary">+ New Task</button>
+          </div>
+        </div>
+
+        <div id="tasks-msg" class="banner hidden"></div>
+
+        <section class="card">
+          <div class="filters-bar">
+            <select id="filter-project"><option value="">All projects</option></select>
+            <select id="filter-status">
+              <option value="__open__">Open (not done)</option>
+              <option value="">All statuses</option>
+              <option value="backlog">Backlog</option>
+              <option value="todo">To Do</option>
+              <option value="in_progress">In Progress</option>
+              <option value="in_review">In Review</option>
+              <option value="done">Done</option>
+            </select>
+            <select id="filter-type">
+              <option value="">All types</option>
+              <option value="task">Task</option>
+              <option value="bug">Bug</option>
+              <option value="feature">Feature</option>
+              <option value="work_request">Work Request</option>
+            </select>
+            <input id="filter-q" type="search" placeholder="Search tasks…" class="header-search" />
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table" id="tasks-table">
+              <thead>
+                <tr>
+                  <th>Key</th>
+                  <th>Title</th>
+                  <th>Status</th>
+                  <th>Priority</th>
+                  <th>Assignee</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td colspan="6" class="muted">Loading tasks…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Create / Edit Task Modal -->
+  <div id="task-modal" class="modal-backdrop hidden">
+    <div class="modal-box" style="max-width:600px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <h2 style="margin:0;" id="tm-heading">New Task</h2>
+        <button type="button" class="btn btn-sm" id="tm-close">✕</button>
+      </div>
+      <form id="task-form">
+        <input type="hidden" id="tm-key" />
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="tm-project">Project</label>
+            <select id="tm-project"></select>
+          </div>
+          <div class="field">
+            <label for="tm-type">Type</label>
+            <select id="tm-type">
+              <option value="task">Task</option>
+              <option value="bug">Bug</option>
+              <option value="feature">Feature</option>
+              <option value="work_request">Work Request</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="tm-title">Title</label>
+          <input id="tm-title" type="text" required placeholder="Short summary of work" />
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="tm-status">Status</label>
+            <select id="tm-status">
+              <option value="backlog">Backlog</option>
+              <option value="todo" selected>To Do</option>
+              <option value="in_progress">In Progress</option>
+              <option value="in_review">In Review</option>
+              <option value="done">Done</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="tm-priority">Priority</label>
+            <select id="tm-priority">
+              <option value="low">Low</option>
+              <option value="normal" selected>Normal</option>
+              <option value="high">High</option>
+              <option value="urgent">Urgent</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="tm-assignee">Assignee</label>
+            <select id="tm-assignee"><option value="">Unassigned</option></select>
+          </div>
+          <div class="field">
+            <label for="tm-due">Due Date (optional)</label>
+            <input id="tm-due" type="date" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="tm-desc">Description (Markdown)</label>
+          <textarea id="tm-desc" rows="5" placeholder="Details, acceptance criteria, or links…"></textarea>
+        </div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px;">
+          <button type="button" class="btn" id="tm-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="tm-submit">Save Task</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/portal-admin-shell.js"></script>
+  <script src="/portal-admin-tasks.js"></script>
+</body>
+</html>

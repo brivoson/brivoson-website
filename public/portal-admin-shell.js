@@ -68,6 +68,8 @@
         <div class="admin-nav-group">
           <div class="admin-nav-heading">Core</div>
           ${navLink('projects', '/portal/admin', 'Projects', ICONS.projects)}
+          ${navLink('tasks', '/portal/admin/tasks', 'Tasks', ICONS.tasks)}
+          ${navLink('chatbots', '/portal/admin/chatbots', 'Customer Chatbots', ICONS.chat)}
           ${navLink('users', '/portal/admin/users', 'Users & Invites', ICONS.users)}
           ${navLink('wiki', '/portal/admin/wiki', 'Internal Wiki', ICONS.wiki)}
           ${navLink('tokens', '/portal/admin/tokens', 'API Tokens', ICONS.tokens)}
@@ -75,8 +77,6 @@
 
         <div class="admin-nav-group">
           <div class="admin-nav-heading">Apps (SSO)</div>
-          ${navLink('', 'https://task.brivoson.com', 'Tasks', ICONS.tasks, { external: true })}
-          ${navLink('', 'https://chat.brivoson.com', 'Chat Hub', ICONS.chat, { external: true })}
           ${navLink('', 'https://dashboard.brivoson.com', 'VPS Dashboard', ICONS.dashboard, { external: true })}
         </div>
       </nav>

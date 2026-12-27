@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Customer Chatbots — Brivoson Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/portal.css" />
+  <style>
+    .mono { font-family: 'JetBrains Mono', monospace; font-size: 0.82rem; }
+    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 600; background: rgba(99,102,241,0.12); }
+    .pill-on { background: rgba(16,185,129,0.16); color: #059669; }
+    .pill-off { background: rgba(148,163,184,0.2); opacity: 0.8; }
+    [data-theme="dark"] .pill-on { color: #34d399; }
+    .skill-card { border: 1px solid var(--border, rgba(148,163,184,0.28)); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
+    .code-snippet { padding: 10px 12px; border-radius: 8px; background: rgba(15,23,42,0.06); font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; white-space: pre-wrap; overflow-x: auto; }
+    [data-theme="dark"] .code-snippet { background: rgba(255,255,255,0.08); }
+  </style>
+</head>
+<body>
+  <div class="admin-layout">
+    <aside id="admin-sidebar" class="admin-sidebar" data-active="chatbots"></aside>
+
+    <div class="admin-content">
+      <header class="admin-mobile-bar">
+        <a href="/" class="portal-brand" title="Back to brivoson.com">
+          <img src="/favicon.svg" alt="" width="26" height="26" />
+          <span>Brivoson Admin</span>
+        </a>
+        <div class="admin-mobile-actions">
+          <button type="button" class="admin-menu-btn" data-theme-toggle aria-label="Toggle dark mode"></button>
+          <button type="button" id="admin-menu-toggle" class="admin-menu-btn" aria-label="Open navigation"></button>
+        </div>
+      </header>
+
+      <main class="portal-container">
+        <div class="portal-hero-row">
+          <div>
+            <h1 style="margin-bottom:4px;">Customer Chatbots</h1>
+            <p class="muted" style="margin:0;">
+              Attach AI chatbots to customer websites, choose models, and configure custom skills (Tekmetric, Lead Capture).
+              Issue site API keys in <a href="/portal/admin/tokens">API Tokens</a> (Project Token → <code class="mono">chat:widget</code>).
+            </p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="new-provider-btn" class="btn btn-sm">+ Add LLM Key</button>
+            <button type="button" id="new-bot-btn" class="btn btn-sm btn-primary">+ New Chatbot</button>
+          </div>
+        </div>
+
+        <div id="cb-msg" class="banner hidden"></div>
+
+        <!-- Customer Chatbots Table -->
+        <section class="card">
+          <h2 style="margin-top:0;">Configured Website Chatbots</h2>
+          <div class="table-wrap">
+            <table class="data-table" id="bots-table">
+              <thead>
+                <tr>
+                  <th>Chatbot / Project</th>
+                  <th>Model</th>
+                  <th>Skills</th>
+                  <th>Monthly Usage</th>
+                  <th>Status</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td colspan="6" class="muted">Loading chatbots…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Encrypted LLM Provider Keys -->
+        <section class="card" style="margin-top:18px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+            <div>
+              <h2 style="margin:0 0 2px;">Encrypted LLM Provider Keys</h2>
+              <div class="muted" style="font-size:0.84rem;">Encrypted at rest (AES-256-GCM). Write-only — raw keys are never returned to browsers.</div>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="providers-table">
+              <thead>
+                <tr><th>Label</th><th>Provider</th><th>Key Hint</th><th></th></tr>
+              </thead>
+              <tbody>
+                <tr><td colspan="4" class="muted">Loading provider keys…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Website Integration Guide -->
+        <section class="card" style="margin-top:18px;">
+          <h2 style="margin-top:0;">Website Integration Endpoint</h2>
+          <p class="muted" style="margin-top:0;">
+            Create a <strong>Project Token</strong> with scope <code class="mono">chat:widget</code> at
+            <a href="/portal/admin/tokens">/portal/admin/tokens</a> (with optional Origin lock), then call from the customer site's backend:
+          </p>
+          <pre class="code-snippet">POST https://brivoson.com/api/chatbots/v1/message
+Authorization: Bearer bv_prj_YOUR_PROJECT_TOKEN
+Content-Type: application/json
+
+{ "content": "What are your hours?", "conversationId": "optional-existing-id" }</pre>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Add Provider Key Modal -->
+  <div id="provider-modal" class="modal-backdrop hidden">
+    <div class="modal-box" style="max-width:460px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <h2 style="margin:0;">Add LLM Provider Key</h2>
+        <button type="button" class="btn btn-sm" id="pm-close">✕</button>
+      </div>
+      <form id="provider-form">
+        <div class="field">
+          <label for="pm-label">Label</label>
+          <input id="pm-label" type="text" required placeholder="e.g. Brivoson OpenRouter Production" />
+        </div>
+        <div class="field">
+          <label for="pm-provider">Provider</label>
+          <select id="pm-provider">
+            <option value="openrouter">OpenRouter</option>
+            <option value="openai">OpenAI</option>
+            <option value="anthropic">Anthropic</option>
+            <option value="gemini">Google Gemini</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="pm-key">API Key</label>
+          <input id="pm-key" type="password" required placeholder="sk-..." />
+        </div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px;">
+          <button type="button" class="btn" id="pm-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Encrypted Key</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Create / Edit Chatbot Modal -->
+  <div id="bot-modal" class="modal-backdrop hidden">
+    <div class="modal-box" style="max-width:620px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <h2 style="margin:0;" id="bm-heading">New Customer Chatbot</h2>
+        <button type="button" class="btn btn-sm" id="bm-close">✕</button>
+      </div>
+      <form id="bot-form">
+        <input type="hidden" id="bm-id" />
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="bm-project">Customer Project</label>
+            <select id="bm-project"></select>
+          </div>
+          <div class="field">
+            <label for="bm-name">Chatbot Name</label>
+            <input id="bm-name" type="text" required placeholder="e.g. Salas Support Assistant" />
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="bm-provider">LLM Provider Key</label>
+            <select id="bm-provider"><option value="">— Select key —</option></select>
+          </div>
+          <div class="field">
+            <label for="bm-model">Model ID</label>
+            <input id="bm-model" type="text" required value="google/gemini-2.5-flash" placeholder="e.g. google/gemini-2.5-flash" />
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="bm-limit">Monthly Message Cap</label>
+            <input id="bm-limit" type="number" min="0" value="2000" />
+          </div>
+          <div class="field" style="display:flex;flex-direction:column;justify-content:center;gap:8px;padding-top:18px;">
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input type="checkbox" id="bm-wiki" checked style="width:auto;" /> Inject Project Wiki KB
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+              <input type="checkbox" id="bm-enabled" checked style="width:auto;" /> Enabled
+            </label>
+          </div>
+        </div>
+        <div class="field">
+          <label for="bm-prompt">System Prompt</label>
+          <textarea id="bm-prompt" rows="4">You are a friendly, accurate customer support assistant. Use the business knowledge base and available tools to help visitors.</textarea>
+        </div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px;">
+          <button type="button" class="btn" id="bm-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Chatbot</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Skills Configuration Modal -->
+  <div id="skills-modal" class="modal-backdrop hidden">
+    <div class="modal-box" style="max-width:620px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <h2 style="margin:0;" id="sm-heading">Configure Skills</h2>
+        <button type="button" class="btn btn-sm" id="sm-close">✕</button>
+      </div>
+      <div id="sm-body"></div>
+    </div>
+  </div>
+
+  <script src="/portal-admin-shell.js"></script>
+  <script src="/portal-admin-chatbots.js"></script>
+</body>
+</html>

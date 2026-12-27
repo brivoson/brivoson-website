@@ -47,95 +47,27 @@
     return new Date(ts).toLocaleDateString();
   }
 
-  function renderInlineMd(raw) {
-    let s = esc(raw);
-    s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
-    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
-    s = s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
-    s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<em>$2</em>');
-    return s;
+  if (window.DOMPurify) {
+    window.DOMPurify.addHook('afterSanitizeAttributes', (node) => {
+      if (node.tagName === 'A') {
+        node.setAttribute('target', '_blank');
+        node.setAttribute('rel', 'noopener noreferrer');
+      }
+    });
   }
 
   function renderMarkdown(raw) {
-    const text = String(raw || '').replace(/\r\n/g, '\n');
+    const text = String(raw || '');
     if (!text.trim()) return '';
-    const lines = text.split('\n');
-    const out = [];
-    let i = 0;
-    while (i < lines.length) {
-      const line = lines[i];
-      if (line.startsWith('```')) {
-        const codeLines = [];
-        i++;
-        while (i < lines.length && !lines[i].startsWith('```')) {
-          codeLines.push(lines[i]);
-          i++;
-        }
-        i++;
-        out.push(`<pre><code>${esc(codeLines.join('\n'))}</code></pre>`);
-        continue;
-      }
-      if (/^#{1,3}\s+/.test(line)) {
-        const m = line.match(/^(#{1,3})\s+(.*)$/);
-        const lvl = m[1].length;
-        out.push(`<h${lvl}>${renderInlineMd(m[2])}</h${lvl}>`);
-        i++;
-        continue;
-      }
-      if (/^>\s?/.test(line)) {
-        const qLines = [];
-        while (i < lines.length && /^>\s?/.test(lines[i])) {
-          qLines.push(renderInlineMd(lines[i].replace(/^>\s?/, '')));
-          i++;
-        }
-        out.push(`<blockquote>${qLines.join('<br>')}</blockquote>`);
-        continue;
-      }
-      if (/^\s*[-*]\s+/.test(line)) {
-        const items = [];
-        while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
-          const itemText = lines[i].replace(/^\s*[-*]\s+/, '');
-          const chk = itemText.match(/^\[( |x|X)\]\s+(.*)$/);
-          if (chk) {
-            const done = chk[1].toLowerCase() === 'x';
-            items.push(`<li>${done ? '☑' : '☐'} ${renderInlineMd(chk[2])}</li>`);
-          } else {
-            items.push(`<li>${renderInlineMd(itemText)}</li>`);
-          }
-          i++;
-        }
-        out.push(`<ul>${items.join('')}</ul>`);
-        continue;
-      }
-      if (/^\s*\d+\.\s+/.test(line)) {
-        const items = [];
-        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
-          items.push(`<li>${renderInlineMd(lines[i].replace(/^\s*\d+\.\s+/, ''))}</li>`);
-          i++;
-        }
-        out.push(`<ol>${items.join('')}</ol>`);
-        continue;
-      }
-      if (!line.trim()) {
-        i++;
-        continue;
-      }
-      const pLines = [];
-      while (
-        i < lines.length &&
-        lines[i].trim() &&
-        !lines[i].startsWith('```') &&
-        !/^#{1,3}\s+/.test(lines[i]) &&
-        !/^>\s?/.test(lines[i]) &&
-        !/^\s*[-*]\s+/.test(lines[i]) &&
-        !/^\s*\d+\.\s+/.test(lines[i])
-      ) {
-        pLines.push(renderInlineMd(lines[i]));
-        i++;
-      }
-      out.push(`<p>${pLines.join('<br>')}</p>`);
+    if (window.marked && window.DOMPurify) {
+      const html = window.marked.parse(text, { breaks: true, gfm: true });
+      const clean = window.DOMPurify.sanitize(html, {
+        FORBID_ATTR: ['style'],
+        FORBID_TAGS: ['style', 'form'],
+      });
+      return `<div class="md-body">${clean}</div>`;
     }
-    return `<div class="md-body">${out.join('')}</div>`;
+    return `<div class="md-body"><p>${esc(text).replace(/\n/g, '<br>')}</p></div>`;
   }
 
   async function api(url, opts = {}) {

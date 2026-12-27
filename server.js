@@ -162,6 +162,15 @@ function createApp(overrides = {}) {
   const publicDir = path.join(__dirname, 'public');
   const assetHashes = computeAssetHashes(publicDir);
 
+  app.get('/vendor/marked.js', (_req, res) => {
+    res.set('Cache-Control', 'public, max-age=86400');
+    res.sendFile(path.join(__dirname, 'node_modules/marked/lib/marked.umd.js'));
+  });
+  app.get('/vendor/purify.js', (_req, res) => {
+    res.set('Cache-Control', 'public, max-age=86400');
+    res.sendFile(path.join(__dirname, 'node_modules/dompurify/dist/purify.min.js'));
+  });
+
   const viewsDir = path.join(__dirname, 'views');
   for (const { route, file } of PAGES) {
     const rawHtml = fs.readFileSync(path.join(viewsDir, file), 'utf8');

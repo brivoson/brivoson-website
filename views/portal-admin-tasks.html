@@ -54,16 +54,27 @@
     .quick-bar select { flex: 1; min-width: 130px; }
 
     /* Rendered Markdown */
-    .md-body { font-size: 0.94rem; line-height: 1.6; word-break: break-word; }
+    .md-body { font-size: 0.94rem; line-height: 1.65; word-break: break-word; }
     .md-body > *:first-child { margin-top: 0; }
     .md-body > *:last-child { margin-bottom: 0; }
-    .md-body h1, .md-body h2, .md-body h3 { margin: 14px 0 6px; font-size: 1.08rem; }
+    .md-body h1 { margin: 18px 0 8px; font-size: 1.35rem; }
+    .md-body h2 { margin: 16px 0 8px; font-size: 1.18rem; }
+    .md-body h3 { margin: 14px 0 6px; font-size: 1.06rem; }
+    .md-body h4, .md-body h5, .md-body h6 { margin: 14px 0 6px; font-size: 0.98rem; font-family: 'Plus Jakarta Sans', system-ui, sans-serif; font-weight: 700; }
     .md-body p { margin: 0 0 10px; }
+    .md-body hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
     .md-body ul, .md-body ol { margin: 0 0 10px; padding-left: 22px; }
+    .md-body li { margin-bottom: 4px; }
+    .md-body del { opacity: 0.7; text-decoration: line-through; }
     .md-body code { background: var(--surface-alt); padding: 1px 5px; border-radius: 4px; font-size: 0.86em; }
     .md-body pre { background: var(--surface-alt); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px; overflow-x: auto; font-size: 0.84rem; }
     .md-body pre code { background: none; padding: 0; }
-    .md-body blockquote { margin: 0 0 10px; padding: 4px 12px; border-left: 3px solid var(--border); color: var(--muted); }
+    .md-body blockquote { margin: 0 0 10px; padding: 6px 12px; border-left: 3px solid var(--accent); background: var(--surface-alt); border-radius: 0 6px 6px 0; color: var(--muted); }
+    .md-body table { width: 100%; border-collapse: collapse; margin: 12px 0; font-size: 0.88rem; }
+    .md-body th, .md-body td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; }
+    .md-body th { background: var(--surface-alt); font-weight: 600; }
+    .md-body img { max-width: 100%; border-radius: 8px; border: 1px solid var(--border); }
+    .task-detail-side select, .task-detail-side input { font-size: 0.86rem; padding: 7px 9px; }
 
     /* Files / Attachments */
     .file-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
@@ -266,6 +277,8 @@
 
   <div id="toast-box" class="toast-box hidden" role="status" aria-live="polite"></div>
 
+  <script src="/vendor/marked.js"></script>
+  <script src="/vendor/purify.js"></script>
   <script src="/portal-admin-shell.js"></script>
   <script src="/portal-admin-tasks.js"></script>
 </body>

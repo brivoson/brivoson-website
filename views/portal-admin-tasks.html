@@ -275,6 +275,17 @@
     </div>
   </div>
 
+  <!-- Attachment Preview Modal -->
+  <div id="att-preview-modal" class="modal-backdrop hidden">
+    <div class="modal-box" style="max-width:860px;max-height:86vh;display:flex;flex-direction:column;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;flex-shrink:0;">
+        <h2 style="margin:0;font-size:1.05rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" id="att-preview-title">Preview</h2>
+        <button type="button" class="btn btn-sm" id="att-preview-close" aria-label="Close preview">✕</button>
+      </div>
+      <div id="att-preview-body" style="overflow-y:auto;flex:1;min-height:120px;padding-right:4px;"></div>
+    </div>
+  </div>
+
   <div id="toast-box" class="toast-box hidden" role="status" aria-live="polite"></div>
 
   <script src="/vendor/marked.js"></script>

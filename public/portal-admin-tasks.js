@@ -317,31 +317,68 @@
     }
   }
 
+  const PREVIEW_TEXT_EXTS = new Set(['md', 'txt', 'log', 'json', 'csv']);
+  const previewModal = document.getElementById('att-preview-modal');
+  const previewTitle = document.getElementById('att-preview-title');
+  const previewBody = document.getElementById('att-preview-body');
+
+  function closePreviewModal() {
+    previewModal?.classList.add('hidden');
+  }
+  document.getElementById('att-preview-close')?.addEventListener('click', closePreviewModal);
+  previewModal?.addEventListener('click', (e) => {
+    if (e.target === previewModal) closePreviewModal();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && previewModal && !previewModal.classList.contains('hidden')) {
+      closePreviewModal();
+    }
+  });
+
+  async function openAttachmentPreview(att) {
+    if (!previewModal || !previewTitle || !previewBody) return;
+    const ext = (att.original_name.split('.').pop() || '').toLowerCase();
+    previewTitle.textContent = att.original_name;
+    previewBody.innerHTML = '<p class="muted" style="margin:0;">Loading…</p>';
+    previewModal.classList.remove('hidden');
+    try {
+      const res = await fetch(att.url);
+      if (!res.ok) throw new Error(`Failed to load file (${res.status})`);
+      const text = await res.text();
+      if (ext === 'md') {
+        previewBody.innerHTML = renderMarkdown(text);
+      } else {
+        previewBody.innerHTML = `<pre style="margin:0;white-space:pre-wrap;word-break:break-word;font-size:0.86rem;">${esc(text)}</pre>`;
+      }
+    } catch (err) {
+      previewBody.innerHTML = `<div class="banner banner-err">${esc(err.message)}</div>`;
+    }
+  }
+
   function renderFileRow(a) {
     const isImg = (a.mime_type || '').startsWith('image/');
-    const ext = (a.original_name.split('.').pop() || 'file').slice(0, 4);
+    const ext = (a.original_name.split('.').pop() || 'file').toLowerCase();
+    const isTextPreview = PREVIEW_TEXT_EXTS.has(ext);
     const thumb = isImg
       ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer"><img class="file-thumb" src="${esc(a.url)}" alt="" loading="lazy" /></a>`
-      : `<div class="file-ico">${esc(ext)}</div>`;
+      : `<div class="file-ico">${esc(ext.slice(0, 4))}</div>`;
+
+    const nameLink = isTextPreview
+      ? `<a href="${esc(a.url)}" class="file-name" data-att-preview="${a.id}">${esc(a.original_name)}</a>`
+      : `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer" class="file-name">${esc(a.original_name)}</a>`;
 
     return `<div class="file-row" data-att-id="${a.id}">
       ${thumb}
       <div class="file-info">
-        <a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer" class="file-name">${esc(a.original_name)}</a>
+        ${nameLink}
         <div class="muted" style="font-size:0.78rem;">
-          ${esc(formatBytes(a.size_bytes))} · ${esc(formatAgo(a.created_at))}${a.uploaded_by ? ` · @${esc(a.uploaded_by)}` : ''}${a.kind && a.kind !== 'file' ? ` · ${esc(a.kind)}` : ''}
+          ${esc(formatBytes(a.size_bytes))} · ${esc(formatAgo(a.created_at))}${a.uploaded_by ? ` · @${esc(a.uploaded_by)}` : ''}
         </div>
       </div>
       <div class="file-controls">
         <button type="button" class="vis-btn${a.client_visible ? ' on' : ''}" data-att-vis="${a.id}" title="Toggle customer visibility">
           ${a.client_visible ? '👁 Shared' : 'Private'}
         </button>
-        <select data-att-kind="${a.id}" aria-label="Attachment kind">
-          ${(meta.attachment_kinds || ['file', 'report', 'deliverable', 'contract'])
-            .map((k) => `<option value="${k}"${a.kind === k ? ' selected' : ''}>${k}</option>`)
-            .join('')}
-        </select>
-        <a class="btn btn-sm" href="${esc(a.url)}?download=1" title="Download">⬇</a>
         <button type="button" class="btn btn-sm btn-danger" data-att-del="${a.id}" title="Delete attachment">🗑</button>
       </div>
     </div>`;
@@ -822,6 +859,15 @@
         return;
       }
 
+      const attPreview = e.target.closest('[data-att-preview]');
+      if (attPreview) {
+        e.preventDefault();
+        const id = Number(attPreview.dataset.attPreview);
+        const att = (activeTask.attachments || []).find((a) => a.id === id);
+        if (att) openAttachmentPreview(att);
+        return;
+      }
+
       const attVis = e.target.closest('[data-att-vis]');
       if (attVis) {
         const id = Number(attVis.dataset.attVis);
@@ -944,22 +990,7 @@
       }
     };
 
-    detailView.onchange = async (e) => {
-      const attKind = e.target.closest('[data-att-kind]');
-      if (attKind) {
-        const id = Number(attKind.dataset.attKind);
-        try {
-          await api(`${API_BASE}/attachments/${id}`, {
-            method: 'PATCH',
-            body: JSON.stringify({ kind: attKind.value }),
-          });
-          toast('Attachment kind updated');
-          await reloadTask();
-        } catch (err) {
-          toast(err.message, true);
-        }
-      }
-    };
+    detailView.onchange = null;
   }
 
   // ───────────────────────── Router ─────────────────────────

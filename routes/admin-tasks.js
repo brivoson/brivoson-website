@@ -38,7 +38,7 @@ const ALLOWED_EXT_MIMES = {
   mp4: 'video/mp4',
   mov: 'video/quicktime',
 };
-const INLINE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf']);
+const INLINE_EXTS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'md', 'txt', 'log', 'json', 'csv']);
 
 const upload = multer({
   storage: multer.memoryStorage(),

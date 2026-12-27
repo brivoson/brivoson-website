@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Internal Wiki — Portal Admin | Brivoson</title>
+  <title>Internal Wiki — Brivoson Admin</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -11,40 +11,41 @@
   <link rel="stylesheet" href="/portal.css" />
 </head>
 <body>
-  <header class="portal-header">
-    <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
-      <a href="/portal/admin" class="portal-brand">
-        <img src="/favicon.svg" alt="" width="28" height="28" />
-        <span>Brivoson Portal Admin</span>
-      </a>
-      <select id="space-switcher" class="header-switcher hidden"></select>
-      <button type="button" id="new-space-btn" class="btn btn-sm">+ New Space</button>
-    </div>
+  <div class="admin-layout">
+    <aside id="admin-sidebar" class="admin-sidebar" data-active="wiki"></aside>
 
-    <nav class="portal-nav">
-      <input id="wiki-search" type="search" placeholder="Search internal wiki…" class="header-search" />
-      <a href="/portal/admin" class="btn btn-sm">Projects</a>
-      <a href="/portal/admin/wiki" class="btn btn-sm btn-primary">Internal Wiki</a>
-      <a href="/portal" class="btn btn-sm">Client Portal</a>
-      <a href="/account" class="btn btn-sm">Account</a>
-      <button type="button" id="logout-btn" class="btn btn-sm">Log out</button>
-    </nav>
-  </header>
+    <div class="admin-content">
+      <header class="admin-mobile-bar">
+        <a href="/portal/admin" class="portal-brand">
+          <img src="/favicon.svg" alt="" width="26" height="26" />
+          <span>Brivoson Admin</span>
+        </a>
+        <button type="button" id="admin-menu-toggle" class="admin-menu-btn" aria-label="Open navigation"></button>
+      </header>
 
-  <!-- Directory View (/portal/admin/wiki root) -->
-  <main id="directory-view" class="portal-container hidden">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px;">
-      <div>
-        <h1 style="margin-bottom:4px;">Internal Wiki Spaces</h1>
-        <p class="muted" style="margin:0;">Internal documentation, runbooks, and operations for Brivoson administrators.</p>
+      <div class="wiki-topbar">
+        <div class="wiki-topbar-left">
+          <select id="space-switcher" class="header-switcher hidden"></select>
+          <button type="button" id="new-space-btn" class="btn btn-sm">+ New Space</button>
+        </div>
+        <div class="wiki-topbar-right">
+          <input id="wiki-search" type="search" placeholder="Search internal wiki…" class="header-search" />
+        </div>
       </div>
-      <div style="display:flex;gap:8px;">
-        <a href="/portal/admin" class="btn btn-sm">← Client Projects</a>
-        <button type="button" id="dir-new-space-btn" class="btn btn-sm btn-primary">+ New Space</button>
-      </div>
-    </div>
-    <div id="directory-grid" class="card-grid"></div>
-  </main>
+
+      <!-- Directory View (/portal/admin/wiki root) -->
+      <main id="directory-view" class="portal-container hidden">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px;">
+          <div>
+            <h1 style="margin-bottom:4px;">Internal Wiki Spaces</h1>
+            <p class="muted" style="margin:0;">Internal documentation, runbooks, and operations for Brivoson administrators.</p>
+          </div>
+          <div style="display:flex;gap:8px;">
+            <button type="button" id="dir-new-space-btn" class="btn btn-sm btn-primary">+ New Space</button>
+          </div>
+        </div>
+        <div id="directory-grid" class="card-grid"></div>
+      </main>
 
   <!-- Search Results View -->
   <main id="search-view" class="portal-container hidden">
@@ -195,6 +196,8 @@
       </section>
     </main>
   </div>
+    </div>
+  </div>
 
   <!-- New Space Modal -->
   <div id="space-modal" class="modal-backdrop hidden">
@@ -230,6 +233,7 @@
     </div>
   </div>
 
+  <script src="/portal-admin-shell.js"></script>
   <script src="/portal-admin-wiki.js"></script>
 </body>
 </html>

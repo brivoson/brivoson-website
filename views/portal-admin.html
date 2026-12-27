@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Portal Admin — Client Projects | Brivoson</title>
+  <title>Projects — Brivoson Admin</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -11,61 +11,61 @@
   <link rel="stylesheet" href="/portal.css" />
 </head>
 <body>
-  <header class="portal-header">
-    <a href="/portal/admin" class="portal-brand">
-      <img src="/favicon.svg" alt="" width="28" height="28" />
-      <span>Brivoson Portal Admin</span>
-    </a>
-    <nav class="portal-nav">
-      <a href="/portal/admin" class="btn btn-sm btn-primary">Projects</a>
-      <a href="/portal/admin/wiki" class="btn btn-sm">Internal Wiki</a>
-      <a href="/portal" class="btn btn-sm">Client Portal</a>
-      <a href="/account" class="btn btn-sm">Account</a>
-      <button type="button" id="logout-btn" class="btn btn-sm">Log out</button>
-    </nav>
-  </header>
+  <div class="admin-layout">
+    <aside id="admin-sidebar" class="admin-sidebar" data-active="projects"></aside>
 
-  <main class="portal-container">
-    <div class="portal-hero-row">
-      <div>
-        <h1 style="margin-bottom:4px;">Client Projects</h1>
-        <p class="muted" id="admin-subtitle" style="margin:0;">
-          Manage all Brivoson client portals, browse any project as an admin, or preview exactly what your client sees.
-        </p>
-      </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <a href="/account" class="btn btn-sm">Invite Client →</a>
-        <button type="button" id="new-project-btn" class="btn btn-sm btn-primary">+ New Project</button>
-      </div>
+    <div class="admin-content">
+      <header class="admin-mobile-bar">
+        <a href="/portal/admin" class="portal-brand">
+          <img src="/favicon.svg" alt="" width="26" height="26" />
+          <span>Brivoson Admin</span>
+        </a>
+        <button type="button" id="admin-menu-toggle" class="admin-menu-btn" aria-label="Open navigation"></button>
+      </header>
+
+      <main class="portal-container">
+        <div class="portal-hero-row">
+          <div>
+            <h1 style="margin-bottom:4px;">Client Projects</h1>
+            <p class="muted" id="admin-subtitle" style="margin:0;">
+              Manage all Brivoson client portals, browse any project as an admin, or preview exactly what your client sees.
+            </p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a href="/portal/admin/users#invite" class="btn btn-sm">Invite User →</a>
+            <button type="button" id="new-project-btn" class="btn btn-sm btn-primary">+ New Project</button>
+          </div>
+        </div>
+
+        <div id="admin-msg" class="banner hidden"></div>
+
+        <!-- Projects Table -->
+        <section class="card">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+            <div class="muted" id="projects-count" style="font-size:0.86rem;">Loading projects…</div>
+            <input id="projects-filter" type="search" placeholder="Filter projects…" class="header-search" />
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="projects-table">
+              <thead>
+                <tr>
+                  <th>Project</th>
+                  <th>Plan</th>
+                  <th>Analytics</th>
+                  <th>Wiki</th>
+                  <th>Assigned Clients</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td colspan="6" class="muted">Loading projects…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
     </div>
-
-    <div id="admin-msg" class="banner hidden"></div>
-
-    <!-- Projects Table -->
-    <section class="card">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
-        <div class="muted" id="projects-count" style="font-size:0.86rem;">Loading projects…</div>
-        <input id="projects-filter" type="search" placeholder="Filter projects…" class="header-search" />
-      </div>
-      <div class="table-wrap">
-        <table class="data-table" id="projects-table">
-          <thead>
-            <tr>
-              <th>Project</th>
-              <th>Plan</th>
-              <th>Analytics</th>
-              <th>Wiki</th>
-              <th>Assigned Clients</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr><td colspan="6" class="muted">Loading projects…</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-  </main>
+  </div>
 
   <!-- Create / Edit Project Modal -->
   <div id="project-modal" class="modal-backdrop hidden">
@@ -107,6 +107,7 @@
     </div>
   </div>
 
+  <script src="/portal-admin-shell.js"></script>
   <script src="/portal-admin.js"></script>
 </body>
 </html>

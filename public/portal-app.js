@@ -191,8 +191,8 @@ function applyAdminChrome() {
   const isAdmin = Boolean(me && me.role === 'admin');
   const showAdminControls = isAdmin && !clientPreview;
 
-  $('#nav-portal-admin-link').classList.toggle('hidden', !showAdminControls);
-  $('#nav-wiki-link').classList.toggle('hidden', !showAdminControls);
+  const navAdmin = $('#nav-portal-admin-link');
+  if (navAdmin) navAdmin.classList.toggle('hidden', !showAdminControls);
   $('#enter-client-preview-btn').classList.toggle('hidden', !showAdminControls);
 
   const previewBar = $('#client-preview-bar');
@@ -551,7 +551,6 @@ function selectProject(slug) {
 
   $('#billing-plan-name').textContent = proj.plan_label || 'Managed Website & Support';
   $('#billing-stub-msg').classList.add('hidden');
-  $('#ticket-stub-msg').classList.add('hidden');
 
   applyAdminChrome();
   loadAnalytics();
@@ -601,28 +600,31 @@ $('#stub-stripe-btn').addEventListener('click', async () => {
   }
 });
 
-$('#stub-ticket-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  if (!currentProject) return;
-  const box = $('#ticket-stub-msg');
-  try {
-    const res = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/tickets`, {
-      method: 'POST',
-      body: {
-        title: $('#tk-title').value.trim(),
-        category: $('#tk-category').value,
-        priority: $('#tk-priority').value,
-        description: $('#tk-desc').value.trim(),
-      },
-    });
-    box.textContent = res.message || 'Work request tickets are coming soon.';
-    box.className = 'banner banner-info';
-    $('#stub-ticket-form').reset();
-  } catch (err) {
-    box.textContent = err.message;
-    box.className = 'banner banner-err';
-  }
-});
+const stubTicketForm = $('#stub-ticket-form');
+if (stubTicketForm) {
+  stubTicketForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!currentProject) return;
+    const box = $('#ticket-stub-msg');
+    try {
+      const res = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/tickets`, {
+        method: 'POST',
+        body: {
+          title: $('#tk-title').value.trim(),
+          category: $('#tk-category').value,
+          priority: $('#tk-priority').value,
+          description: $('#tk-desc').value.trim(),
+        },
+      });
+      box.textContent = res.message || 'Work request tickets are coming soon.';
+      box.className = 'banner banner-info';
+      stubTicketForm.reset();
+    } catch (err) {
+      box.textContent = err.message;
+      box.className = 'banner banner-err';
+    }
+  });
+}
 
 $('#logout-btn').addEventListener('click', async () => {
   await api('/api/auth/logout', { method: 'POST' }).catch(() => {});

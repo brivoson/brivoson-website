@@ -162,11 +162,6 @@ $('#project-form').addEventListener('submit', async (e) => {
   }
 });
 
-$('#logout-btn').addEventListener('click', async () => {
-  await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
-  location.href = '/login';
-});
-
 (async function init() {
   try {
     const res = await api('/api/auth/me');
@@ -174,6 +169,7 @@ $('#logout-btn').addEventListener('click', async () => {
       location.href = '/portal';
       return;
     }
+    if (window.initAdminShell) window.initAdminShell(res.user);
     $('#admin-subtitle').textContent = `Signed in as ${res.user.display_name || res.user.username} (Administrator) · Browse any client project or preview what your client sees.`;
     await loadProjects();
   } catch {

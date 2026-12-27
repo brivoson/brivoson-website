@@ -21,10 +21,9 @@
     </div>
 
     <nav class="portal-nav">
-      <a href="/portal" class="btn btn-sm btn-primary">Portal</a>
-      <a href="/portal/admin" id="nav-portal-admin-link" class="btn btn-sm hidden">Portal Admin</a>
-      <a href="/portal/admin/wiki" id="nav-wiki-link" class="btn btn-sm hidden">Internal Wiki</a>
-      <a href="/account" class="btn btn-sm">Account</a>
+      <a href="/portal/admin" id="nav-portal-admin-link" class="btn btn-sm hidden">← Brivoson Admin</a>
+      <a href="/portal" class="btn btn-sm btn-primary">Client Portal</a>
+      <a href="/account" class="btn btn-sm">My Account</a>
       <button type="button" id="logout-btn" class="btn btn-sm">Log out</button>
     </nav>
   </header>
@@ -34,7 +33,7 @@
       <span id="client-preview-text">Client Preview Mode — viewing this project as a client sees it.</span>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button type="button" id="exit-client-preview-btn" class="btn btn-sm btn-primary">Exit Client Preview</button>
-        <a href="/portal/admin" class="btn btn-sm">← Portal Admin</a>
+        <a href="/portal/admin" class="btn btn-sm">← Brivoson Admin</a>
       </div>
     </div>
 
@@ -77,7 +76,7 @@
           Billing &amp; Stripe <span class="tab-pill">Preview</span>
         </button>
         <button type="button" class="portal-tab" data-tab="tickets" role="tab" aria-selected="false">
-          Work Requests <span class="tab-pill">Preview</span>
+          Work Requests
         </button>
       </div>
 
@@ -299,64 +298,20 @@
         </div>
       </section>
 
-      <!-- TAB 3: WORK REQUESTS / TICKETS (STUBBED) -->
+      <!-- TAB 4: WORK REQUESTS / TASKS (LINKS TO TASK.BRIVOSON.COM) -->
       <section id="tab-tickets" class="portal-panel hidden">
         <div class="card">
-          <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
-            <h2 style="margin:0;">Request Work &amp; Support Tickets</h2>
-            <span class="badge badge-pending">Coming Soon</span>
-          </div>
-          <p class="muted" style="margin-top:0;">
-            Need a copy update, new service added, bug fix, or feature quote? Submit a work request right here and track its status from submission to deployment.
-          </p>
-
-          <div id="ticket-stub-msg" class="banner banner-info hidden"></div>
-
-          <form id="stub-ticket-form" style="max-width:680px;">
-            <div class="field">
-              <label for="tk-title">Request Title</label>
-              <input id="tk-title" type="text" placeholder="e.g. Add AC Recharge to services list" required />
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+            <div>
+              <h2 style="margin:0 0 6px;">Work Requests &amp; Task Board</h2>
+              <p class="muted" style="margin:0;max-width:640px;">
+                Submit copy updates, new features, bug fixes, or support requests in <strong>Brivoson Work</strong>. You are already signed in with your Brivoson account—no separate login required.
+              </p>
             </div>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;">
-              <div class="field">
-                <label for="tk-category">Category</label>
-                <select id="tk-category">
-                  <option value="content">Content / Copy Update</option>
-                  <option value="feature">New Feature / Page</option>
-                  <option value="bug">Bug Fix</option>
-                  <option value="seo">SEO / Analytics</option>
-                </select>
-              </div>
-              <div class="field">
-                <label for="tk-priority">Priority</label>
-                <select id="tk-priority">
-                  <option value="normal" selected>Normal</option>
-                  <option value="high">High (Time-sensitive)</option>
-                  <option value="low">Low / Nice to have</option>
-                </select>
-              </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <a href="https://task.brivoson.com/#/new" target="_blank" rel="noopener noreferrer" class="btn btn-primary">Submit New Request ↗</a>
+              <a href="https://task.brivoson.com/" target="_blank" rel="noopener noreferrer" class="btn">Open Task Board ↗</a>
             </div>
-            <div class="field">
-              <label for="tk-desc">Details</label>
-              <textarea id="tk-desc" rows="4" placeholder="Describe what you'd like changed or added…" required></textarea>
-            </div>
-            <button type="submit" class="btn btn-primary">Submit Work Request (Preview)</button>
-          </form>
-        </div>
-
-        <div class="card">
-          <h3 style="margin-bottom:10px;">Your Tickets</h3>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr><th>Ticket</th><th>Category</th><th>Status</th><th>Updated</th></tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td colspan="4" class="muted">No work requests yet — live ticket tracking will appear here once enabled.</td>
-                </tr>
-              </tbody>
-            </table>
           </div>
         </div>
       </section>

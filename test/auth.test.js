@@ -88,6 +88,15 @@ test('register + login sets bv_session on .brivoson.com and clears legacy/host-o
     headers: { cookie: `bv_session=stale-dead-token; bv_session=${sessionToken}` },
   });
   assert.equal(adminRes.status, 200);
+
+  const adminUsersRes = await fetch(`${baseUrl}/portal/admin/users`, {
+    redirect: 'manual',
+    headers: { cookie: `bv_session=${sessionToken}` },
+  });
+  assert.equal(adminUsersRes.status, 200);
+  const adminUsersHtml = await adminUsersRes.text();
+  assert.ok(adminUsersHtml.includes('portal-admin-shell.js'));
+  assert.ok(adminUsersHtml.includes('portal-admin-users.js'));
 });
 
 test('legacy bv_sid cookie upgrades seamlessly to bv_session on /api/auth/session', async () => {
@@ -187,6 +196,13 @@ test('non-admin customer is blocked from admin/finance checks and apps', async (
     headers: { cookie: `bv_session=${custToken}` },
   });
   assert.equal(checkPortal.status, 204);
+
+  const custAdminUsers = await fetch(`${baseUrl}/portal/admin/users`, {
+    redirect: 'manual',
+    headers: { cookie: `bv_session=${custToken}` },
+  });
+  assert.equal(custAdminUsers.status, 302);
+  assert.equal(custAdminUsers.headers.get('location'), '/portal');
 });
 
 test('OAuth scaffold: disabled on /api/auth/providers, safe account linking invariants hold', async () => {

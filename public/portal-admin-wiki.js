@@ -808,11 +808,6 @@ $('#search-close').addEventListener('click', () => {
   else $('#directory-view').classList.remove('hidden');
 });
 
-$('#logout-btn').addEventListener('click', async () => {
-  await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
-  location.href = '/login';
-});
-
 window.addEventListener('popstate', () => {
   const { spaceSlug, pageSlug } = parseRoute();
   if (spaceSlug) openSpace(spaceSlug, pageSlug);
@@ -826,6 +821,7 @@ window.addEventListener('popstate', () => {
       location.href = '/portal';
       return;
     }
+    if (window.initAdminShell) window.initAdminShell(res.user);
   } catch {
     location.href = `/login?next=${encodeURIComponent(location.pathname)}`;
     return;

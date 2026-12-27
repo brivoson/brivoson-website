@@ -1,0 +1,149 @@
+'use strict';
+
+(function () {
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  const ICONS = {
+    projects:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>',
+    users:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+    wiki:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>',
+    tasks:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
+    chat:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    dashboard:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>',
+    account:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M20 21a8 8 0 1 0-16 0"/></svg>',
+    logout:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>',
+    menu:
+      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>',
+    close:
+      '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+  };
+
+  function renderSidebar(activeKey, user) {
+    const sidebar = document.getElementById('admin-sidebar');
+    if (!sidebar) return;
+
+    const displayName = user ? user.display_name || user.username : 'Administrator';
+    const userEmail = user && user.email ? user.email : user ? `@${user.username}` : '';
+
+    const navLink = (key, href, label, icon, opts = {}) => {
+      const isActive = key && activeKey === key;
+      const extAttrs = opts.external ? ' target="_blank" rel="noopener noreferrer"' : '';
+      const extTag = opts.external ? '<span class="admin-nav-ext" aria-hidden="true">↗</span>' : '';
+      const badge = opts.badge ? `<span class="admin-nav-badge">${esc(opts.badge)}</span>` : '';
+      return `<a href="${href}" class="admin-nav-item${isActive ? ' active' : ''}"${extAttrs}>
+        <span class="admin-nav-icon">${icon}</span>
+        <span class="admin-nav-label">${esc(label)}</span>
+        ${badge}${extTag}
+      </a>`;
+    };
+
+    sidebar.innerHTML = `
+      <div class="admin-sidebar-head">
+        <a href="/portal/admin" class="portal-brand">
+          <img src="/favicon.svg" alt="" width="28" height="28" />
+          <span>Brivoson Admin</span>
+        </a>
+        <button type="button" class="admin-sidebar-close" id="admin-sidebar-close" aria-label="Close navigation">
+          ${ICONS.close}
+        </button>
+      </div>
+
+      <nav class="admin-sidebar-nav" aria-label="Admin navigation">
+        <div class="admin-nav-group">
+          <div class="admin-nav-heading">Core</div>
+          ${navLink('projects', '/portal/admin', 'Projects', ICONS.projects)}
+          ${navLink('users', '/portal/admin/users', 'Users & Invites', ICONS.users)}
+          ${navLink('wiki', '/portal/admin/wiki', 'Internal Wiki', ICONS.wiki)}
+        </div>
+
+        <div class="admin-nav-group">
+          <div class="admin-nav-heading">Apps (SSO)</div>
+          ${navLink('', 'https://task.brivoson.com', 'Tasks', ICONS.tasks, { external: true })}
+          ${navLink('', 'https://chat.brivoson.com', 'Chat Hub', ICONS.chat, { external: true })}
+          ${navLink('', 'https://dashboard.brivoson.com', 'VPS Dashboard', ICONS.dashboard, { external: true })}
+        </div>
+      </nav>
+
+      <div class="admin-sidebar-footer">
+        <div class="admin-user-chip">
+          <div class="admin-user-name">${esc(displayName)}</div>
+          ${userEmail ? `<div class="admin-user-sub">${esc(userEmail)}</div>` : ''}
+        </div>
+        <a href="/account" class="admin-nav-item">
+          <span class="admin-nav-icon">${ICONS.account}</span>
+          <span class="admin-nav-label">My Account</span>
+        </a>
+        <button type="button" id="admin-logout-btn" class="admin-nav-item admin-nav-btn">
+          <span class="admin-nav-icon">${ICONS.logout}</span>
+          <span class="admin-nav-label">Log out</span>
+        </button>
+      </div>
+    `;
+
+    const closeBtn = document.getElementById('admin-sidebar-close');
+    if (closeBtn) closeBtn.addEventListener('click', closeDrawer);
+
+    const logoutBtn = document.getElementById('admin-logout-btn');
+    if (logoutBtn) {
+      logoutBtn.addEventListener('click', async () => {
+        await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+        location.href = '/login';
+      });
+    }
+  }
+
+  function ensureMobileChrome() {
+    const layout = document.querySelector('.admin-layout');
+    if (!layout) return;
+
+    if (!document.getElementById('admin-drawer-backdrop')) {
+      const backdrop = document.createElement('div');
+      backdrop.id = 'admin-drawer-backdrop';
+      backdrop.className = 'admin-drawer-backdrop';
+      backdrop.addEventListener('click', closeDrawer);
+      layout.appendChild(backdrop);
+    }
+
+    const toggleBtn = document.getElementById('admin-menu-toggle');
+    if (toggleBtn && !toggleBtn.dataset.bound) {
+      toggleBtn.dataset.bound = '1';
+      toggleBtn.innerHTML = ICONS.menu;
+      toggleBtn.addEventListener('click', () => {
+        document.body.classList.toggle('admin-drawer-open');
+      });
+    }
+  }
+
+  function closeDrawer() {
+    document.body.classList.remove('admin-drawer-open');
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeDrawer();
+  });
+
+  // Render initial shell immediately so there is no layout flash before /api/auth/me resolves.
+  const sidebarEl = document.getElementById('admin-sidebar');
+  const activeKey = sidebarEl ? sidebarEl.dataset.active || '' : '';
+  renderSidebar(activeKey, null);
+  ensureMobileChrome();
+
+  window.initAdminShell = function initAdminShell(user) {
+    renderSidebar(activeKey, user);
+    ensureMobileChrome();
+  };
+})();

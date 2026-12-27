@@ -23,6 +23,8 @@ const VERSIONED_ASSETS = [
   'portal-account.js',
   'portal-app.js',
   'portal-admin.js',
+  'portal-admin-shell.js',
+  'portal-admin-users.js',
   'portal-admin-wiki.js',
 ];
 // Single source of truth for pages: clean route -> template in views/ (not publicly served).
@@ -169,6 +171,10 @@ function createApp(overrides = {}) {
   // Protected portal & admin routes (server-side auth check before serving HTML).
   const portalHtml = injectAssetVersions(fs.readFileSync(path.join(viewsDir, 'portal.html'), 'utf8'), assetHashes);
   const portalAdminHtml = injectAssetVersions(fs.readFileSync(path.join(viewsDir, 'portal-admin.html'), 'utf8'), assetHashes);
+  const portalAdminUsersHtml = injectAssetVersions(
+    fs.readFileSync(path.join(viewsDir, 'portal-admin-users.html'), 'utf8'),
+    assetHashes
+  );
   const portalAdminWikiHtml = injectAssetVersions(
     fs.readFileSync(path.join(viewsDir, 'portal-admin-wiki.html'), 'utf8'),
     assetHashes
@@ -181,6 +187,14 @@ function createApp(overrides = {}) {
     if (user.role !== 'admin') return res.redirect(302, '/portal');
     res.set('Cache-Control', 'no-cache, must-revalidate');
     res.type('html').send(portalAdminWikiHtml);
+  });
+
+  app.get('/portal/admin/users', (req, res) => {
+    const user = sessionUserFromReq(req);
+    if (!user) return res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
+    if (user.role !== 'admin') return res.redirect(302, '/portal');
+    res.set('Cache-Control', 'no-cache, must-revalidate');
+    res.type('html').send(portalAdminUsersHtml);
   });
 
   app.get('/portal/admin', (req, res) => {

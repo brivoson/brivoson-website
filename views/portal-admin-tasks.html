@@ -12,12 +12,95 @@
   <link rel="stylesheet" href="/portal.css" />
   <style>
     .mono { font-family: 'JetBrains Mono', monospace; font-size: 0.82rem; }
-    .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 600; background: rgba(99,102,241,0.12); }
+    .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 600; background: rgba(99,102,241,0.12); color: var(--text); }
+    .pill-warn { background: var(--warn-bg); color: var(--warn-text); }
+    .pill-ok { background: var(--ok-bg); color: var(--ok-text); }
+    .pill-muted { background: var(--surface-alt); color: var(--muted); }
     .prio-urgent { background: rgba(239,68,68,0.16); color: #dc2626; }
     .prio-high { background: rgba(245,158,11,0.18); color: #b45309; }
+    :root[data-theme="dark"] .prio-urgent { color: #fca5a5; }
+    :root[data-theme="dark"] .prio-high { color: #fcd34d; }
     .status-done { opacity: 0.65; }
     .filters-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
-    .filters-bar select, .filters-bar input { width: auto; min-width: 130px; }
+    .filters-bar select, .filters-bar input[type="search"] { width: auto; min-width: 130px; }
+    .filter-check { display: inline-flex; align-items: center; gap: 6px; font-size: 0.86rem; color: var(--muted); cursor: pointer; padding: 4px 6px; user-select: none; }
+    .filter-check input { width: auto; margin: 0; }
+    .task-link { color: var(--text); font-weight: 600; }
+    .task-link:hover { color: var(--accent); text-decoration: underline; }
+    .task-key-link { font-family: 'JetBrains Mono', monospace; font-size: 0.82rem; font-weight: 600; color: var(--accent); }
+
+    /* Task Detail View */
+    .detail-topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+    .back-link { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; font-size: 0.9rem; color: var(--muted); }
+    .back-link:hover { color: var(--accent); text-decoration: none; }
+    .task-detail-layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 20px; align-items: start; }
+    .task-detail-main, .task-detail-side { min-width: 0; }
+    .task-detail-side { position: sticky; top: 20px; }
+    @media (max-width: 960px) {
+      .task-detail-layout { grid-template-columns: minmax(0, 1fr); }
+      .task-detail-side { position: static; }
+    }
+    .detail-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .detail-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .key-copy-btn { font-family: 'JetBrains Mono', monospace; font-size: 0.84rem; font-weight: 600; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-alt); color: var(--accent); cursor: pointer; }
+    .key-copy-btn:hover { border-color: var(--accent); }
+    .task-title-input { width: 100%; margin: 10px 0 8px; padding: 6px 10px; font-family: 'Fraunces', Georgia, serif; font-size: 1.45rem; font-weight: 700; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text); }
+    .task-title-input:hover { border-color: var(--border); }
+    .task-title-input:focus { border-color: var(--accent); background: var(--surface); outline: none; }
+    .submeta-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.84rem; color: var(--muted); }
+
+    /* Quick action bar */
+    .quick-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .quick-bar select { flex: 1; min-width: 130px; }
+
+    /* Rendered Markdown */
+    .md-body { font-size: 0.94rem; line-height: 1.6; word-break: break-word; }
+    .md-body > *:first-child { margin-top: 0; }
+    .md-body > *:last-child { margin-bottom: 0; }
+    .md-body h1, .md-body h2, .md-body h3 { margin: 14px 0 6px; font-size: 1.08rem; }
+    .md-body p { margin: 0 0 10px; }
+    .md-body ul, .md-body ol { margin: 0 0 10px; padding-left: 22px; }
+    .md-body code { background: var(--surface-alt); padding: 1px 5px; border-radius: 4px; font-size: 0.86em; }
+    .md-body pre { background: var(--surface-alt); border: 1px solid var(--border); padding: 10px 12px; border-radius: 8px; overflow-x: auto; font-size: 0.84rem; }
+    .md-body pre code { background: none; padding: 0; }
+    .md-body blockquote { margin: 0 0 10px; padding: 4px 12px; border-left: 3px solid var(--border); color: var(--muted); }
+
+    /* Files / Attachments */
+    .file-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .file-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-alt); flex-wrap: wrap; }
+    .file-thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 6px; border: 1px solid var(--border); flex-shrink: 0; background: var(--surface); }
+    .file-ico { width: 44px; height: 44px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface); display: flex; align-items: center; justify-content: center; font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; font-weight: 700; text-transform: uppercase; color: var(--muted); flex-shrink: 0; }
+    .file-info { flex: 1; min-width: 140px; }
+    .file-name { font-weight: 600; font-size: 0.9rem; word-break: break-all; }
+    .file-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .file-controls select { width: auto; padding: 4px 8px; font-size: 0.8rem; }
+
+    /* Visibility toggle button */
+    .vis-btn { font-size: 0.78rem; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); color: var(--muted); cursor: pointer; font-weight: 600; }
+    .vis-btn:hover { border-color: var(--accent); color: var(--text); }
+    .vis-btn.on { background: var(--warn-bg); border-color: rgba(245,158,11,0.45); color: var(--warn-text); }
+
+    /* Notes */
+    .note-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; background: var(--surface); }
+    .note-card.hidden-note { border-left: 3px solid var(--border); }
+    .note-card.client-note { border-left: 3px solid #f59e0b; }
+    .note-card.ai-note { border-left: 3px solid #6366f1; background: rgba(99,102,241,0.04); }
+    .note-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; font-size: 0.84rem; }
+    .note-head-actions { margin-left: auto; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+    .composer-box { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: var(--surface-alt); margin-top: 14px; }
+    .queued-files { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
+    .queued-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: 0.78rem; background: var(--surface); border: 1px solid var(--border); }
+    .queued-chip button { border: none; background: none; color: var(--muted); cursor: pointer; padding: 0; font-size: 0.85rem; }
+
+    /* Details card & timeline */
+    .check-row { display: flex; align-items: center; gap: 8px; font-size: 0.88rem; font-weight: 600; cursor: pointer; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-alt); margin: 10px 0; }
+    .check-row input { width: auto; margin: 0; }
+    .timeline { list-style: none; padding: 0; margin: 10px 0 0; font-size: 0.8rem; color: var(--muted); display: flex; flex-direction: column; gap: 6px; max-height: 240px; overflow-y: auto; }
+    .timeline li { padding-left: 10px; border-left: 2px solid var(--border); }
+
+    /* Floating toast */
+    .toast-box { position: fixed; bottom: 20px; right: 20px; z-index: 60; padding: 10px 16px; border-radius: 8px; font-size: 0.88rem; font-weight: 600; box-shadow: 0 10px 25px rgba(0,0,0,0.18); background: var(--text); color: var(--bg); transition: opacity 0.2s; }
+    .toast-box.err { background: #dc2626; color: #fff; }
   </style>
 </head>
 <body>
@@ -37,71 +120,80 @@
       </header>
 
       <main class="portal-container">
-        <div class="portal-hero-row">
-          <div>
-            <h1 style="margin-bottom:4px;">Tasks</h1>
-            <p class="muted" style="margin:0;">Unified task, bug, and feature tracker across all Brivoson and client projects.</p>
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button type="button" id="new-task-btn" class="btn btn-sm btn-primary">+ New Task</button>
-          </div>
-        </div>
-
         <div id="tasks-msg" class="banner hidden"></div>
 
-        <section class="card">
-          <div class="filters-bar">
-            <select id="filter-project"><option value="">All projects</option></select>
-            <select id="filter-status">
-              <option value="__open__">Open (not done)</option>
-              <option value="">All statuses</option>
-              <option value="backlog">Backlog</option>
-              <option value="todo">To Do</option>
-              <option value="in_progress">In Progress</option>
-              <option value="in_review">In Review</option>
-              <option value="done">Done</option>
-            </select>
-            <select id="filter-type">
-              <option value="">All types</option>
-              <option value="task">Task</option>
-              <option value="bug">Bug</option>
-              <option value="feature">Feature</option>
-              <option value="work_request">Work Request</option>
-            </select>
-            <input id="filter-q" type="search" placeholder="Search tasks…" class="header-search" />
+        <!-- Landing List View -->
+        <div id="tasks-list-view">
+          <div class="portal-hero-row">
+            <div>
+              <h1 style="margin-bottom:4px;">Tasks</h1>
+              <p class="muted" style="margin:0;">Unified task, bug, and feature tracker across all Brivoson and client projects.</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="new-task-btn" class="btn btn-sm btn-primary">+ New Task</button>
+            </div>
           </div>
 
-          <div class="table-wrap">
-            <table class="data-table" id="tasks-table">
-              <thead>
-                <tr>
-                  <th>Key</th>
-                  <th>Title</th>
-                  <th>Status</th>
-                  <th>Priority</th>
-                  <th>Assignee</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr><td colspan="6" class="muted">Loading tasks…</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
+          <section class="card">
+            <div class="filters-bar">
+              <select id="filter-project"><option value="">All projects</option></select>
+              <select id="filter-status">
+                <option value="__open__">Open (not done)</option>
+                <option value="">All statuses</option>
+                <option value="backlog">Backlog</option>
+                <option value="todo">To Do</option>
+                <option value="in_progress">In Progress</option>
+                <option value="in_review">In Review</option>
+                <option value="done">Done</option>
+              </select>
+              <select id="filter-type">
+                <option value="">All types</option>
+                <option value="task">Task</option>
+                <option value="bug">Bug</option>
+                <option value="feature">Feature</option>
+                <option value="work_request">Work Request</option>
+              </select>
+              <label class="filter-check">
+                <input id="filter-client" type="checkbox" />
+                Client visible
+              </label>
+              <input id="filter-q" type="search" placeholder="Search tasks…" class="header-search" />
+            </div>
+
+            <div class="table-wrap">
+              <table class="data-table" id="tasks-table">
+                <thead>
+                  <tr>
+                    <th>Key</th>
+                    <th>Title</th>
+                    <th>Status</th>
+                    <th>Priority</th>
+                    <th>Assignee</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td colspan="6" class="muted">Loading tasks…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <!-- Individual Task Detail View -->
+        <div id="task-detail-view" class="hidden"></div>
       </main>
     </div>
   </div>
 
-  <!-- Create / Edit Task Modal -->
+  <!-- Create Task Modal -->
   <div id="task-modal" class="modal-backdrop hidden">
-    <div class="modal-box" style="max-width:600px;">
+    <div class="modal-box" style="max-width:620px;">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
         <h2 style="margin:0;" id="tm-heading">New Task</h2>
         <button type="button" class="btn btn-sm" id="tm-close">✕</button>
       </div>
       <form id="task-form">
-        <input type="hidden" id="tm-key" />
         <div class="form-grid-2">
           <div class="field">
             <label for="tm-project">Project</label>
@@ -153,16 +245,26 @@
           </div>
         </div>
         <div class="field">
+          <label for="tm-labels">Labels (comma separated)</label>
+          <input id="tm-labels" type="text" placeholder="e.g. frontend, billing, urgent" />
+        </div>
+        <div class="field">
           <label for="tm-desc">Description (Markdown)</label>
           <textarea id="tm-desc" rows="5" placeholder="Details, acceptance criteria, or links…"></textarea>
         </div>
+        <label class="check-row">
+          <input id="tm-client-visible" type="checkbox" />
+          Visible to customer in their portal
+        </label>
         <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px;">
           <button type="button" class="btn" id="tm-cancel">Cancel</button>
-          <button type="submit" class="btn btn-primary" id="tm-submit">Save Task</button>
+          <button type="submit" class="btn btn-primary" id="tm-submit">Create Task</button>
         </div>
       </form>
     </div>
   </div>
+
+  <div id="toast-box" class="toast-box hidden" role="status" aria-live="polite"></div>
 
   <script src="/portal-admin-shell.js"></script>
   <script src="/portal-admin-tasks.js"></script>

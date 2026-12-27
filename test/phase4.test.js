@@ -7,6 +7,7 @@ const path = require('node:path');
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'brivoson-phase4-test-'));
 process.env.BRIVOSON_DB_PATH = path.join(tmpDir, 'brivoson.db');
 process.env.BRIVOSON_WIKI_FILES_DIR = path.join(tmpDir, 'wiki-files');
+process.env.BRIVOSON_TASK_FILES_DIR = path.join(tmpDir, 'task-files');
 process.env.BRIVOSON_MASTER_KEY = 'phase4-unit-test-master-key-32bytes!';
 process.env.SESSION_COOKIE_DOMAIN = '';
 process.env.OAUTH_ENABLED = 'false';
@@ -169,6 +170,152 @@ test('unified Tasks module works via personal Bearer API token with scopes', asy
   assert.equal(getRes.status, 200);
   const full = await getRes.json();
   assert.equal(full.notes.length, 1);
+  assert.ok(Array.isArray(full.attachments));
+  assert.ok(Array.isArray(full.events));
+  assert.ok(full.events.length >= 2);
+});
+
+test('individual tasks support rich fields, customer visibility, note CRUD, attachments, and history', async () => {
+  const detailPageRes = await fetch(`${baseUrl}/portal/admin/tasks/brivoson-1`, {
+    headers: { cookie: adminCookie },
+  });
+  assert.equal(detailPageRes.status, 200);
+
+  // Create rich task with quote, estimate, labels, epic, client_visible
+  const createRes = await fetch(`${baseUrl}/api/portal/admin/tasks`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', cookie: adminCookie },
+    body: JSON.stringify({
+      project_slug: 'salas',
+      title: 'Add customer quote & attachment support',
+      type: 'work_request',
+      priority: 'urgent',
+      labels: ['portal', 'attachments'],
+      epic_key: 'brivoson-1',
+      estimate_hours: 4.5,
+      quote_cents: 45000,
+      client_visible: true,
+    }),
+  });
+  assert.equal(createRes.status, 201);
+  const task = await createRes.json();
+  assert.equal(task.task_key, 'salas-1');
+  assert.equal(task.client_visible, true);
+  assert.equal(task.estimate_hours, 4.5);
+  assert.equal(task.quote_cents, 45000);
+  assert.equal(task.approval_state, 'quoted');
+  assert.deepEqual(task.labels, ['portal', 'attachments']);
+
+  // Upload top-level attachment
+  const fd1 = new FormData();
+  fd1.append('file', new Blob(['hello pdf bytes'], { type: 'application/pdf' }), 'spec.pdf');
+  fd1.append('kind', 'report');
+  fd1.append('client_visible', 'true');
+  const up1 = await fetch(`${baseUrl}/api/portal/admin/tasks/${task.task_key}/attachments`, {
+    method: 'POST',
+    headers: { cookie: adminCookie },
+    body: fd1,
+  });
+  assert.equal(up1.status, 201);
+  const att1 = await up1.json();
+  assert.equal(att1.original_name, 'spec.pdf');
+  assert.equal(att1.kind, 'report');
+  assert.equal(att1.client_visible, true);
+
+  // Reject disallowed file type (.html)
+  const fdBad = new FormData();
+  fdBad.append('file', new Blob(['<script>alert(1)</script>'], { type: 'text/html' }), 'evil.html');
+  const upBad = await fetch(`${baseUrl}/api/portal/admin/tasks/${task.task_key}/attachments`, {
+    method: 'POST',
+    headers: { cookie: adminCookie },
+    body: fdBad,
+  });
+  assert.equal(upBad.status, 415);
+
+  // Serve attachment with safe headers
+  const dl1 = await fetch(`${baseUrl}${att1.url}`, { headers: { cookie: adminCookie } });
+  assert.equal(dl1.status, 200);
+  assert.equal(dl1.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(dl1.headers.get('content-disposition'), /^inline;/);
+  assert.equal(await dl1.text(), 'hello pdf bytes');
+
+  // Toggle attachment visibility & kind
+  const patchAtt = await fetch(`${baseUrl}/api/portal/admin/tasks/attachments/${att1.id}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', cookie: adminCookie },
+    body: JSON.stringify({ client_visible: false, kind: 'deliverable' }),
+  });
+  assert.equal(patchAtt.status, 200);
+  const att1Updated = await patchAtt.json();
+  assert.equal(att1Updated.client_visible, false);
+  assert.equal(att1Updated.kind, 'deliverable');
+
+  // Add note + attach file to that note
+  const noteRes = await fetch(`${baseUrl}/api/portal/admin/tasks/${task.task_key}/notes`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', cookie: adminCookie },
+    body: JSON.stringify({ body: 'Initial internal note', kind: 'comment', client_visible: false }),
+  });
+  assert.equal(noteRes.status, 201);
+  const note = await noteRes.json();
+  assert.equal(note.client_visible, false);
+
+  const fd2 = new FormData();
+  fd2.append('file', new Blob(['note image'], { type: 'image/png' }), 'shot.png');
+  fd2.append('note_id', String(note.id));
+  const up2 = await fetch(`${baseUrl}/api/portal/admin/tasks/${task.task_key}/attachments`, {
+    method: 'POST',
+    headers: { cookie: adminCookie },
+    body: fd2,
+  });
+  assert.equal(up2.status, 201);
+  const att2 = await up2.json();
+  assert.equal(att2.note_id, note.id);
+  assert.equal(att2.client_visible, false);
+
+  // Toggling note visibility to true also updates its note-linked attachment visibility
+  const patchNote = await fetch(`${baseUrl}/api/portal/admin/tasks/notes/${note.id}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', cookie: adminCookie },
+    body: JSON.stringify({ body: 'Updated customer-facing note', client_visible: true }),
+  });
+  assert.equal(patchNote.status, 200);
+  const noteUpdated = await patchNote.json();
+  assert.equal(noteUpdated.client_visible, true);
+
+  // List endpoint includes counts & supports client_visible filter
+  const listRes = await fetch(`${baseUrl}/api/portal/admin/tasks?client_visible=1`, {
+    headers: { cookie: adminCookie },
+  });
+  const list = await listRes.json();
+  const listed = list.find((x) => x.task_key === task.task_key);
+  assert.ok(listed);
+  assert.equal(listed.note_count, 1);
+  assert.equal(listed.attachment_count, 2);
+
+  // Detail endpoint reflects synced note attachment visibility and events
+  const detailRes = await fetch(`${baseUrl}/api/portal/admin/tasks/${task.task_key}`, {
+    headers: { cookie: adminCookie },
+  });
+  const detail = await detailRes.json();
+  const syncedAtt2 = detail.attachments.find((a) => a.id === att2.id);
+  assert.equal(syncedAtt2.client_visible, true);
+  assert.ok(detail.events.some((e) => e.action === 'attachment_added'));
+  assert.ok(detail.events.some((e) => e.action === 'note_edited'));
+
+  // Deleting note cascades its attachment and deletes file from disk
+  const delNote = await fetch(`${baseUrl}/api/portal/admin/tasks/notes/${note.id}`, {
+    method: 'DELETE',
+    headers: { cookie: adminCookie },
+  });
+  assert.equal(delNote.status, 204);
+
+  // Deleting top-level attachment works
+  const delAtt = await fetch(`${baseUrl}/api/portal/admin/tasks/attachments/${att1.id}`, {
+    method: 'DELETE',
+    headers: { cookie: adminCookie },
+  });
+  assert.equal(delAtt.status, 204);
 });
 
 test('customer chatbot uses encrypted secrets, enforces project token + origin, and runs Tekmetric & Lead Capture skills', async () => {

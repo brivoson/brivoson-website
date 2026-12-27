@@ -203,7 +203,7 @@ function createApp(overrides = {}) {
   );
   const accountHtml = injectAssetVersions(fs.readFileSync(path.join(viewsDir, 'account.html'), 'utf8'), assetHashes);
 
-  app.get('/portal/admin/tasks', (req, res) => {
+  app.get(['/portal/admin/tasks', '/portal/admin/tasks/:key'], (req, res) => {
     const user = sessionUserFromReq(req);
     if (!user) return res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
     if (user.role !== 'admin') return res.redirect(302, '/portal');

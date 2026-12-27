@@ -13,6 +13,7 @@ const authRoutes = require('./routes/auth');
 const portalRoutes = require('./routes/portal');
 const adminWikiRoutes = require('./routes/admin-wiki');
 const adminTokensRoutes = require('./routes/admin-tokens');
+const createDeployRouter = require('./routes/admin-deploy');
 
 const MAX_CHAT_LEN = 1500;
 const CONV_COOKIE = 'bv_chat_conv';
@@ -247,6 +248,7 @@ function createApp(overrides = {}) {
     });
   });
   app.use('/api/portal/admin/tokens', adminTokensRoutes);
+  app.use('/api/portal/admin/deploy', createDeployRouter(cfg));
   app.use('/api/portal/admin/wiki', adminWikiRoutes);
   app.use('/api/portal', portalRoutes);
 

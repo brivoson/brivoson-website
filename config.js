@@ -5,6 +5,8 @@ module.exports = {
   host: process.env.HOST || '127.0.0.1',
   chatBaseUrl: (process.env.CHAT_BASE_URL || 'http://127.0.0.1:3013').replace(/\/+$/, ''),
   chatBotToken: (process.env.CHAT_BOT_TOKEN || '').trim(),
+  dashboardBaseUrl: (process.env.DASHBOARD_BASE_URL || 'http://127.0.0.1:3010').replace(/\/+$/, ''),
+  dashboardDeployApiKey: (process.env.DASHBOARD_DEPLOY_API_KEY || '').trim(),
   cookieSecret: process.env.COOKIE_SECRET || crypto.randomBytes(32).toString('hex'),
   ownerEmail: process.env.OWNER_EMAIL || 'phil@brivoson.com',
   discord: {

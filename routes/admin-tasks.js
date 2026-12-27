@@ -101,6 +101,15 @@ router.get('/meta', (_req, res) => {
       seen.add(p.slug);
     }
   }
+  const existingTaskProjects = db
+    .prepare('SELECT DISTINCT project_slug FROM tasks WHERE deleted_at IS NULL ORDER BY project_slug')
+    .all();
+  for (const r of existingTaskProjects) {
+    if (r.project_slug && !seen.has(r.project_slug)) {
+      projects.push({ slug: r.project_slug, name: r.project_slug });
+      seen.add(r.project_slug);
+    }
+  }
   const staff = db
     .prepare("SELECT username, display_name FROM users WHERE status = 'active' AND role = 'admin' ORDER BY username")
     .all()

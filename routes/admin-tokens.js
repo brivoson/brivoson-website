@@ -16,6 +16,16 @@ const {
   logAudit,
   listAuditLogs,
 } = require('../lib/tokens');
+const {
+  EXTERNAL_SERVICE_CATALOG,
+  EXTERNAL_SERVICE_KEYS,
+  VALID_ENVIRONMENTS,
+  listExternalSecrets,
+  createExternalSecret,
+  updateExternalSecretMetadata,
+  rotateExternalSecret,
+  deleteExternalSecret,
+} = require('../lib/externalSecrets');
 
 const router = express.Router();
 
@@ -24,11 +34,13 @@ router.get('/meta', requireAuth, requirePermission('tokens:manage_own'), (req, r
   const userPerms = getUserPermissions(req.user);
   const canManageAll = hasPermission(req.user, 'tokens:manage_all', req.tokenScopes);
   const canManageProject = hasPermission(req.user, 'tokens:manage_project', req.tokenScopes);
+  const canManageSecrets = hasPermission(req.user, 'secrets:manage', req.tokenScopes);
   const canReadAudit = hasPermission(req.user, 'audit:read', req.tokenScopes);
 
-  const projects = canManageProject
-    ? db.prepare('SELECT slug, name, domain FROM portal_projects ORDER BY name COLLATE NOCASE').all()
-    : [];
+  const projects =
+    canManageProject || canManageSecrets
+      ? db.prepare('SELECT slug, name, domain FROM portal_projects ORDER BY name COLLATE NOCASE').all()
+      : [];
 
   const users = canManageAll
     ? db
@@ -54,8 +66,10 @@ router.get('/meta', requireAuth, requirePermission('tokens:manage_own'), (req, r
     capabilities: {
       canManageAll,
       canManageProject,
+      canManageSecrets,
       canReadAudit,
     },
+    externalServices: EXTERNAL_SERVICE_CATALOG,
     projects,
     users,
     groups,
@@ -232,6 +246,164 @@ router.delete('/:id', requireAuth, (req, res) => {
   });
 
   res.json(revoked);
+});
+
+// --- External Service Keys (Outbound, AES-256-GCM encrypted, write-only via UI) ---
+
+router.get('/external', requireAuth, requirePermission('secrets:manage'), (req, res) => {
+  const service = req.query.service ? String(req.query.service).trim() : null;
+  const projectSlug = req.query.project_slug ? String(req.query.project_slug).trim() : null;
+  res.json(listExternalSecrets({ service, projectSlug }));
+});
+
+router.post('/external', requireAuth, requirePermission('secrets:manage'), (req, res) => {
+  const {
+    name = '',
+    service = 'custom',
+    project_slug: rawProjectSlug = null,
+    environment = 'production',
+    metadata = {},
+    secret_value: rawSecret = '',
+    expires_at: rawExpires = null,
+    notes = '',
+  } = req.body || {};
+
+  const cleanName = String(name || '').trim();
+  if (!cleanName || cleanName.length > 120) {
+    return res.status(400).json({ error: 'key name is required (max 120 chars)' });
+  }
+  const cleanService = String(service || '').trim();
+  if (!EXTERNAL_SERVICE_KEYS.has(cleanService)) {
+    return res.status(400).json({ error: `unsupported service: ${cleanService}` });
+  }
+  const cleanEnv = String(environment || 'production').trim();
+  if (!VALID_ENVIRONMENTS.has(cleanEnv)) {
+    return res.status(400).json({ error: `invalid environment: ${cleanEnv}` });
+  }
+  const cleanSecret = String(rawSecret || '').trim();
+  if (!cleanSecret || cleanSecret.length < 4) {
+    return res.status(400).json({ error: 'secret_value is required (min 4 chars)' });
+  }
+
+  let projectSlug = null;
+  if (rawProjectSlug !== null && rawProjectSlug !== undefined && String(rawProjectSlug).trim() !== '') {
+    const slug = String(rawProjectSlug).trim();
+    const project = db.prepare('SELECT slug FROM portal_projects WHERE slug = ?').get(slug);
+    if (!project) return res.status(404).json({ error: 'project not found' });
+    projectSlug = project.slug;
+  }
+
+  const created = createExternalSecret({
+    name: cleanName,
+    service: cleanService,
+    projectSlug,
+    environment: cleanEnv,
+    metadata,
+    secretValue: cleanSecret,
+    expiresAt: rawExpires,
+    notes,
+    actorUserId: req.user.id,
+  });
+
+  logAudit(req, {
+    action: 'external_secret.create',
+    targetType: 'external_secret',
+    targetId: String(created.id),
+    details: { name: cleanName, service: cleanService, project_slug: projectSlug, environment: cleanEnv },
+  });
+
+  res.status(201).json(created);
+});
+
+router.patch('/external/:id', requireAuth, requirePermission('secrets:manage'), (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'invalid external secret id' });
+
+  const { name, service, project_slug: rawProjectSlug, environment, metadata, expires_at: rawExpires, notes } = req.body || {};
+
+  if (service !== undefined && !EXTERNAL_SERVICE_KEYS.has(String(service).trim())) {
+    return res.status(400).json({ error: `unsupported service: ${service}` });
+  }
+  if (environment !== undefined && !VALID_ENVIRONMENTS.has(String(environment).trim())) {
+    return res.status(400).json({ error: `invalid environment: ${environment}` });
+  }
+  let projectSlug;
+  if (rawProjectSlug !== undefined) {
+    if (rawProjectSlug === null || String(rawProjectSlug).trim() === '') {
+      projectSlug = null;
+    } else {
+      const slug = String(rawProjectSlug).trim();
+      const project = db.prepare('SELECT slug FROM portal_projects WHERE slug = ?').get(slug);
+      if (!project) return res.status(404).json({ error: 'project not found' });
+      projectSlug = project.slug;
+    }
+  }
+
+  const updated = updateExternalSecretMetadata(id, {
+    name,
+    service: service !== undefined ? String(service).trim() : undefined,
+    projectSlug,
+    environment: environment !== undefined ? String(environment).trim() : undefined,
+    metadata,
+    expiresAt: rawExpires,
+    notes,
+    actorUserId: req.user.id,
+  });
+  if (!updated) return res.status(404).json({ error: 'external secret not found' });
+
+  logAudit(req, {
+    action: 'external_secret.update',
+    targetType: 'external_secret',
+    targetId: String(id),
+    details: { name: updated.name, service: updated.service, project_slug: updated.project_slug },
+  });
+
+  res.json(updated);
+});
+
+router.post('/external/:id/rotate', requireAuth, requirePermission('secrets:manage'), (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'invalid external secret id' });
+
+  const { secret_value: rawSecret = '', expires_at: rawExpires, notes } = req.body || {};
+  const cleanSecret = String(rawSecret || '').trim();
+  if (!cleanSecret || cleanSecret.length < 4) {
+    return res.status(400).json({ error: 'new secret_value is required (min 4 chars)' });
+  }
+
+  const updated = rotateExternalSecret(id, {
+    secretValue: cleanSecret,
+    expiresAt: rawExpires,
+    notes,
+    actorUserId: req.user.id,
+  });
+  if (!updated) return res.status(404).json({ error: 'external secret not found' });
+
+  logAudit(req, {
+    action: 'external_secret.rotate',
+    targetType: 'external_secret',
+    targetId: String(id),
+    details: { name: updated.name, service: updated.service, project_slug: updated.project_slug },
+  });
+
+  res.json(updated);
+});
+
+router.delete('/external/:id', requireAuth, requirePermission('secrets:manage'), (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'invalid external secret id' });
+
+  const deleted = deleteExternalSecret(id);
+  if (!deleted) return res.status(404).json({ error: 'external secret not found' });
+
+  logAudit(req, {
+    action: 'external_secret.delete',
+    targetType: 'external_secret',
+    targetId: String(id),
+    details: { name: deleted.name, service: deleted.service, project_slug: deleted.project_slug },
+  });
+
+  res.status(204).end();
 });
 
 // GET /api/portal/admin/tokens/audit — recent security audit log entries.

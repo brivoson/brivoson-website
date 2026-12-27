@@ -205,7 +205,27 @@
     const body = document.getElementById('sm-body');
     body.innerHTML = (meta.skillCatalog || [])
       .map((skill) => {
-        const current = (bot.skills && bot.skills[skill.key]) || { enabled: false, config: {} };
+        const current = (bot.skills && bot.skills[skill.key]) || { enabled: false, config: {}, external_secret_id: null };
+        const matchingExt = (meta.externalSecrets || []).filter((s) => s.service === skill.key);
+        const linkedId = current.external_secret_id ? String(current.external_secret_id) : '';
+        const extPickerHtml =
+          skill.key === 'tekmetric'
+            ? `<div class="field" style="margin-bottom:10px;">
+                <label>Linked External Service Key (<a href="/portal/admin/tokens" target="_blank" rel="noopener">manage on API Keys</a>)</label>
+                <select data-external-secret-select>
+                  <option value="">— Manual inline credentials below —</option>
+                  ${matchingExt
+                    .map(
+                      (s) =>
+                        `<option value="${s.id}"${linkedId === String(s.id) ? ' selected' : ''}>${esc(s.name)} (${esc(s.environment)}, ${esc(s.secret_hint)})</option>`
+                    )
+                    .join('')}
+                </select>
+                <span class="muted" style="font-size:0.76rem;display:block;margin-top:3px;">
+                  When linked, rotating the key on the API Keys page updates this chatbot automatically.
+                </span>
+              </div>`
+            : '';
         const fieldsHtml = (skill.fields || [])
           .map((f) => {
             const savedVal = (current.config && current.config[f.key]) || '';
@@ -225,13 +245,21 @@
             </label>
           </div>
           <p class="muted" style="margin:0 0 10px;font-size:0.82rem;">${esc(skill.description)}</p>
-          ${fieldsHtml}
+          ${extPickerHtml}
+          <div data-inline-fields class="${linkedId ? 'hidden' : ''}">${fieldsHtml}</div>
           <div style="text-align:right;margin-top:8px;">
             <button type="submit" class="btn btn-sm btn-primary">Save ${esc(skill.name)}</button>
           </div>
         </form>`;
       })
       .join('');
+    body.querySelectorAll('[data-external-secret-select]').forEach((sel) => {
+      sel.addEventListener('change', () => {
+        const card = sel.closest('[data-skill-form]');
+        const inlineWrap = card && card.querySelector('[data-inline-fields]');
+        if (inlineWrap) inlineWrap.classList.toggle('hidden', Boolean(sel.value));
+      });
+    });
     sm.classList.remove('hidden');
   }
 
@@ -242,6 +270,8 @@
     const botId = form.dataset.botId;
     const skillKey = form.dataset.skillForm;
     const enabled = form.querySelector('[data-skill-enabled]').checked;
+    const extSel = form.querySelector('[data-external-secret-select]');
+    const external_secret_id = extSel ? (extSel.value ? Number(extSel.value) : null) : undefined;
     const config = {};
     form.querySelectorAll('[data-field]').forEach((input) => {
       config[input.dataset.field] = input.value;
@@ -249,7 +279,7 @@
     try {
       await api(`/api/portal/admin/chatbots/${botId}/skills/${encodeURIComponent(skillKey)}`, {
         method: 'PUT',
-        body: JSON.stringify({ enabled, config }),
+        body: JSON.stringify({ enabled, config, external_secret_id }),
       });
       showMsg(`Saved "${skillKey}" skill configuration.`);
       await reloadAll();

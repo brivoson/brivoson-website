@@ -4,6 +4,7 @@ const { db } = require('../lib/db');
 const { requireAuth, requirePermission } = require('../lib/auth');
 const { logAudit } = require('../lib/tokens');
 const { encryptSecret, decryptSecret, maskKeyHint } = require('../lib/cryptoSecrets');
+const { listExternalSecrets } = require('../lib/externalSecrets');
 const { SKILL_CATALOG, SKILL_BY_KEY, summarizeSkillConfig } = require('../lib/chatbotSkills');
 const { runChatbotTurn } = require('../lib/chatbotRunner');
 
@@ -20,7 +21,13 @@ function slugify(str) {
 function hydrateChatbot(bot) {
   if (!bot) return null;
   const skillRows = db
-    .prepare('SELECT skill_key, enabled, config_summary_json, updated_at FROM chatbot_skills WHERE chatbot_id = ?')
+    .prepare(
+      `SELECT cs.skill_key, cs.enabled, cs.config_summary_json, cs.external_secret_id, cs.updated_at,
+              es.name AS external_secret_name, es.secret_hint AS external_secret_hint
+       FROM chatbot_skills cs
+       LEFT JOIN external_secrets es ON es.id = cs.external_secret_id
+       WHERE cs.chatbot_id = ?`
+    )
     .all(bot.id);
   const skills = {};
   for (const r of skillRows) {
@@ -30,7 +37,14 @@ function hydrateChatbot(bot) {
     } catch {
       summary = {};
     }
-    skills[r.skill_key] = { enabled: Boolean(r.enabled), config: summary, updated_at: r.updated_at };
+    skills[r.skill_key] = {
+      enabled: Boolean(r.enabled),
+      config: summary,
+      external_secret_id: r.external_secret_id || null,
+      external_secret_name: r.external_secret_name || null,
+      external_secret_hint: r.external_secret_hint || null,
+      updated_at: r.updated_at,
+    };
   }
   const monthUsage = db
     .prepare(
@@ -63,6 +77,7 @@ function createAdminChatbotsRouter(cfg = {}) {
     res.json({
       projects,
       providers,
+      externalSecrets: listExternalSecrets(),
       providerTypes: VALID_PROVIDERS,
       skillCatalog: SKILL_CATALOG.map((s) => ({
         key: s.key,
@@ -261,12 +276,26 @@ function createAdminChatbotsRouter(cfg = {}) {
     const def = SKILL_BY_KEY.get(skillKey);
     if (!def) return res.status(404).json({ error: `unknown skill: ${skillKey}` });
 
-    const { enabled = true, config = {} } = req.body || {};
+    const { enabled = true, config = {}, external_secret_id: rawExtId = undefined } = req.body || {};
+
+    let externalSecretId = null;
+    if (rawExtId !== undefined && rawExtId !== null && String(rawExtId).trim() !== '') {
+      const parsedId = Number(rawExtId);
+      if (!Number.isInteger(parsedId) || parsedId <= 0) {
+        return res.status(400).json({ error: 'invalid external_secret_id' });
+      }
+      const extRow = db.prepare('SELECT id FROM external_secrets WHERE id = ?').get(parsedId);
+      if (!extRow) return res.status(404).json({ error: 'linked external secret not found' });
+      externalSecretId = extRow.id;
+    }
 
     // Merge with existing encrypted secrets so leaving a password field blank preserves the saved secret.
     const existingRow = db
-      .prepare('SELECT encrypted_config FROM chatbot_skills WHERE chatbot_id = ? AND skill_key = ?')
+      .prepare('SELECT encrypted_config, external_secret_id FROM chatbot_skills WHERE chatbot_id = ? AND skill_key = ?')
       .get(id, skillKey);
+    if (rawExtId === undefined && existingRow) {
+      externalSecretId = existingRow.external_secret_id || null;
+    }
     let merged = {};
     if (existingRow && existingRow.encrypted_config) {
       try {
@@ -289,23 +318,24 @@ function createAdminChatbotsRouter(cfg = {}) {
     const summary = summarizeSkillConfig(skillKey, merged);
 
     db.prepare(
-      `INSERT INTO chatbot_skills (chatbot_id, skill_key, enabled, encrypted_config, config_summary_json, updated_at)
-       VALUES (?, ?, ?, ?, ?, datetime('now'))
+      `INSERT INTO chatbot_skills (chatbot_id, skill_key, enabled, encrypted_config, config_summary_json, external_secret_id, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, datetime('now'))
        ON CONFLICT(chatbot_id, skill_key) DO UPDATE SET
          enabled = excluded.enabled,
          encrypted_config = excluded.encrypted_config,
          config_summary_json = excluded.config_summary_json,
+         external_secret_id = excluded.external_secret_id,
          updated_at = datetime('now')`
-    ).run(id, skillKey, enabled ? 1 : 0, encrypted, JSON.stringify(summary));
+    ).run(id, skillKey, enabled ? 1 : 0, encrypted, JSON.stringify(summary), externalSecretId);
 
     logAudit(req, {
       action: 'chatbot.skill.update',
       targetType: 'chatbot',
       targetId: bot.slug,
-      details: { skill_key: skillKey, enabled: Boolean(enabled) },
+      details: { skill_key: skillKey, enabled: Boolean(enabled), external_secret_id: externalSecretId },
     });
 
-    res.json({ skill_key: skillKey, enabled: Boolean(enabled), config: summary });
+    res.json({ skill_key: skillKey, enabled: Boolean(enabled), config: summary, external_secret_id: externalSecretId });
   });
 
   // POST /api/portal/admin/chatbots/:id/test — send a live test message from the Admin UI

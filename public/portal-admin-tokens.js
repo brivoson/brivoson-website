@@ -61,6 +61,7 @@
   let me = null;
   let meta = null;
   let tokens = [];
+  let externalSecrets = [];
 
   try {
     const session = await api('/api/auth/me');
@@ -329,5 +330,268 @@
     }
   });
 
-  await Promise.all([loadTokens(), loadAudit()]);
+  // --- External Service Keys (Outbound) ---
+  const serviceByKey = new Map((meta.externalServices || []).map((s) => [s.key, s]));
+  const externalSection = document.getElementById('external-section');
+  const newExternalBtn = document.getElementById('new-external-btn');
+  const esModal = document.getElementById('external-secret-modal');
+  const esServiceEl = document.getElementById('es-service');
+  const esProjectEl = document.getElementById('es-project');
+  const esMetaWrap = document.getElementById('es-metadata-fields');
+  const esSecretWrap = document.getElementById('es-secret-wrap');
+  const esSecretEl = document.getElementById('es-secret');
+  const esSecretLabel = document.getElementById('es-secret-label');
+  const reModal = document.getElementById('rotate-external-modal');
+
+  if (meta.capabilities.canManageSecrets) {
+    externalSection.classList.remove('hidden');
+    newExternalBtn.classList.remove('hidden');
+
+    esServiceEl.innerHTML = (meta.externalServices || [])
+      .map((s) => `<option value="${esc(s.key)}">${esc(s.label)}</option>`)
+      .join('');
+    esProjectEl.innerHTML =
+      '<option value="">Brivoson-wide (Internal)</option>' +
+      (meta.projects || [])
+        .map((p) => `<option value="${esc(p.slug)}">${esc(p.name)} (${esc(p.slug)})</option>`)
+        .join('');
+  }
+
+  function renderExternalMetaFields(serviceKey, existingMeta = {}) {
+    const def = serviceByKey.get(serviceKey) || { metadataFields: [], secretLabel: 'API Secret / Token', secretPlaceholder: '' };
+    esSecretLabel.textContent = def.secretLabel || 'API Secret / Token';
+    esSecretEl.placeholder = def.secretPlaceholder || 'Encrypted at rest (AES-256-GCM)';
+    if (!document.getElementById('es-notes').value && def.rotationGuide) {
+      document.getElementById('es-notes').placeholder = def.rotationGuide;
+    }
+    const fields = def.metadataFields || [];
+    if (!fields.length) {
+      esMetaWrap.innerHTML = '';
+      return;
+    }
+    esMetaWrap.innerHTML = fields
+      .map((f) => {
+        const val = existingMeta[f.key] ?? f.defaultValue ?? '';
+        return `<div class="field">
+          <label>${esc(f.label)}</label>
+          <input type="text" data-es-meta="${esc(f.key)}" value="${esc(val)}" placeholder="${esc(f.placeholder || '')}" />
+        </div>`;
+      })
+      .join('');
+  }
+
+  esServiceEl.addEventListener('change', () => renderExternalMetaFields(esServiceEl.value, {}));
+
+  function renderExternalSecrets() {
+    if (!meta.capabilities.canManageSecrets) return;
+    const q = (document.getElementById('external-filter').value || '').trim().toLowerCase();
+    const filtered = externalSecrets.filter((s) => {
+      if (!q) return true;
+      const svc = serviceByKey.get(s.service);
+      const metaVals = Object.values(s.metadata || {}).join(' ');
+      const hay = `${s.name} ${s.service} ${svc ? svc.label : ''} ${s.project_slug || 'brivoson'} ${s.environment} ${metaVals} ${s.notes || ''}`.toLowerCase();
+      return hay.includes(q);
+    });
+
+    document.getElementById('external-count').textContent = `${externalSecrets.length} encrypted external key${externalSecrets.length === 1 ? '' : 's'} (server-side decryption only)`;
+
+    const tbody = document.querySelector('#external-table tbody');
+    if (!filtered.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="muted">No external service keys stored yet. Click "+ Add External Key" to add Facebook, Tekmetric, or other third-party secrets.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = filtered
+      .map((s) => {
+        const svc = serviceByKey.get(s.service);
+        const scopeLabel = s.project_slug
+          ? `<strong>Project:</strong> ${esc(s.project_name || s.project_slug)}`
+          : '<strong>Brivoson-wide</strong>';
+        const metaLines = Object.entries(s.metadata || {})
+          .map(([k, v]) => `<div class="meta-kv"><span class="mono">${esc(k)}:</span> ${esc(v)}</div>`)
+          .join('');
+        const expNote = s.expires_at ? `<div class="muted" style="font-size:0.74rem;">Exp: ${esc(s.expires_at.slice(0, 10))}</div>` : '';
+        const rotBy = s.updated_by_username ? `<div class="muted" style="font-size:0.75rem;">by @${esc(s.updated_by_username)}</div>` : '';
+
+        return `<tr>
+          <td>
+            <strong>${esc(s.name)}</strong>
+            <div><span class="scope-pill">${esc(svc ? svc.label : s.service)}</span></div>
+          </td>
+          <td>
+            ${scopeLabel}
+            <div class="muted" style="font-size:0.76rem;text-transform:capitalize;">${esc(s.environment)}</div>
+          </td>
+          <td>
+            <div class="mono">${esc(s.secret_hint)}</div>
+            ${metaLines}
+          </td>
+          <td>
+            <span class="mono">${esc(s.last_rotated_at || s.updated_at)}</span>
+            ${rotBy}
+          </td>
+          <td>
+            <span class="status-badge status-${esc(s.status)}">${esc(s.status)}</span>
+            ${expNote}
+          </td>
+          <td style="text-align:right;white-space:nowrap;">
+            <div style="display:flex;gap:6px;justify-content:flex-end;">
+              <button type="button" class="btn btn-sm btn-primary" data-ext-rotate="${s.id}">Rotate</button>
+              <button type="button" class="btn btn-sm" data-ext-edit="${s.id}">Edit</button>
+              <button type="button" class="btn btn-sm btn-danger" data-ext-delete="${s.id}">Delete</button>
+            </div>
+          </td>
+        </tr>`;
+      })
+      .join('');
+  }
+
+  async function loadExternalSecrets() {
+    if (!meta.capabilities.canManageSecrets) return;
+    externalSecrets = await api('/api/portal/admin/tokens/external');
+    renderExternalSecrets();
+  }
+
+  document.getElementById('external-filter').addEventListener('input', renderExternalSecrets);
+
+  function closeEsModal() {
+    esModal.classList.add('hidden');
+  }
+  document.getElementById('es-close').addEventListener('click', closeEsModal);
+  document.getElementById('es-cancel').addEventListener('click', closeEsModal);
+
+  newExternalBtn.addEventListener('click', () => {
+    clearMsg();
+    document.getElementById('es-heading').textContent = 'Add External Service Key';
+    document.getElementById('es-id').value = '';
+    document.getElementById('external-secret-form').reset();
+    esSecretWrap.classList.remove('hidden');
+    esSecretEl.required = true;
+    renderExternalMetaFields(esServiceEl.value, {});
+    esModal.classList.remove('hidden');
+    document.getElementById('es-name').focus();
+  });
+
+  document.getElementById('external-secret-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearMsg();
+    const id = document.getElementById('es-id').value.trim();
+    const metadata = {};
+    esMetaWrap.querySelectorAll('[data-es-meta]').forEach((inp) => {
+      metadata[inp.dataset.esMeta] = inp.value.trim();
+    });
+    const payload = {
+      name: document.getElementById('es-name').value.trim(),
+      service: esServiceEl.value,
+      project_slug: esProjectEl.value || null,
+      environment: document.getElementById('es-env').value,
+      metadata,
+      expires_at: document.getElementById('es-expires').value || null,
+      notes: document.getElementById('es-notes').value.trim(),
+    };
+    try {
+      if (id) {
+        await api(`/api/portal/admin/tokens/external/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        });
+        showMsg(`Updated "${payload.name}".`);
+      } else {
+        payload.secret_value = esSecretEl.value.trim();
+        await api('/api/portal/admin/tokens/external', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        showMsg(`Saved encrypted external key "${payload.name}".`);
+      }
+      closeEsModal();
+      await Promise.all([loadExternalSecrets(), loadAudit()]);
+    } catch (err) {
+      showMsg(err.message, true);
+    }
+  });
+
+  function closeReModal() {
+    reModal.classList.add('hidden');
+  }
+  document.getElementById('re-close').addEventListener('click', closeReModal);
+  document.getElementById('re-cancel').addEventListener('click', closeReModal);
+
+  document.querySelector('#external-table tbody').addEventListener('click', async (e) => {
+    const rotBtn = e.target.closest('[data-ext-rotate]');
+    if (rotBtn) {
+      const s = externalSecrets.find((x) => x.id === Number(rotBtn.dataset.extRotate));
+      if (!s) return;
+      const svc = serviceByKey.get(s.service);
+      document.getElementById('re-id').value = String(s.id);
+      document.getElementById('re-desc').textContent = `Replace the encrypted secret for "${s.name}" (current: ${s.secret_hint}).`;
+      document.getElementById('re-guide').textContent = svc && svc.rotationGuide ? `Where to rotate: ${svc.rotationGuide}` : '';
+      document.getElementById('re-secret').value = '';
+      document.getElementById('re-expires').value = s.expires_at ? s.expires_at.slice(0, 10) : '';
+      document.getElementById('re-notes').value = s.notes || '';
+      reModal.classList.remove('hidden');
+      document.getElementById('re-secret').focus();
+      return;
+    }
+
+    const editBtn = e.target.closest('[data-ext-edit]');
+    if (editBtn) {
+      const s = externalSecrets.find((x) => x.id === Number(editBtn.dataset.extEdit));
+      if (!s) return;
+      document.getElementById('es-heading').textContent = `Edit External Key — ${s.name}`;
+      document.getElementById('es-id').value = String(s.id);
+      esServiceEl.value = s.service;
+      document.getElementById('es-name').value = s.name;
+      esProjectEl.value = s.project_slug || '';
+      document.getElementById('es-env').value = s.environment || 'production';
+      document.getElementById('es-expires').value = s.expires_at ? s.expires_at.slice(0, 10) : '';
+      document.getElementById('es-notes').value = s.notes || '';
+      esSecretWrap.classList.add('hidden');
+      esSecretEl.required = false;
+      esSecretEl.value = '';
+      renderExternalMetaFields(s.service, s.metadata || {});
+      esModal.classList.remove('hidden');
+      return;
+    }
+
+    const delBtn = e.target.closest('[data-ext-delete]');
+    if (delBtn) {
+      const s = externalSecrets.find((x) => x.id === Number(delBtn.dataset.extDelete));
+      if (!s) return;
+      if (!confirm(`Delete external key "${s.name}" (${s.secret_hint})? Any integration linked to it will stop authenticating.`)) {
+        return;
+      }
+      clearMsg();
+      try {
+        await api(`/api/portal/admin/tokens/external/${s.id}`, { method: 'DELETE' });
+        showMsg(`Deleted external key "${s.name}".`);
+        await Promise.all([loadExternalSecrets(), loadAudit()]);
+      } catch (err) {
+        showMsg(err.message, true);
+      }
+    }
+  });
+
+  document.getElementById('rotate-external-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearMsg();
+    const id = Number(document.getElementById('re-id').value);
+    try {
+      const updated = await api(`/api/portal/admin/tokens/external/${id}/rotate`, {
+        method: 'POST',
+        body: JSON.stringify({
+          secret_value: document.getElementById('re-secret').value.trim(),
+          expires_at: document.getElementById('re-expires').value || null,
+          notes: document.getElementById('re-notes').value.trim(),
+        }),
+      });
+      closeReModal();
+      showMsg(`Rotated external key "${updated.name}" (new hint: ${updated.secret_hint}).`);
+      await Promise.all([loadExternalSecrets(), loadAudit()]);
+    } catch (err) {
+      showMsg(err.message, true);
+    }
+  });
+
+  await Promise.all([loadTokens(), loadExternalSecrets(), loadAudit()]);
 })();

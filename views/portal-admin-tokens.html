@@ -52,9 +52,27 @@
     .status-active { background: rgba(16, 185, 129, 0.16); color: #059669; }
     .status-revoked { background: rgba(239, 68, 68, 0.14); color: #dc2626; }
     .status-expired { background: rgba(245, 158, 11, 0.16); color: #b45309; }
+    .status-expiring { background: rgba(245, 158, 11, 0.16); color: #b45309; }
     [data-theme="dark"] .status-active { color: #34d399; }
     [data-theme="dark"] .status-revoked { color: #f87171; }
     [data-theme="dark"] .status-expired { color: #fbbf24; }
+    [data-theme="dark"] .status-expiring { color: #fbbf24; }
+    .meta-kv { font-size: 0.76rem; opacity: 0.8; margin-top: 2px; }
+    .direction-tag {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      vertical-align: middle;
+      margin-left: 6px;
+    }
+    .direction-in { background: rgba(59, 130, 246, 0.14); color: #2563eb; }
+    .direction-out { background: rgba(168, 85, 247, 0.14); color: #7c3aed; }
+    [data-theme="dark"] .direction-in { color: #60a5fa; }
+    [data-theme="dark"] .direction-out { color: #c084fc; }
     .scope-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
@@ -95,12 +113,13 @@
       <main class="portal-container">
         <div class="portal-hero-row">
           <div>
-            <h1 style="margin-bottom:4px;">API Tokens</h1>
+            <h1 style="margin-bottom:4px;">API Keys &amp; Secrets</h1>
             <p class="muted" id="tokens-subtitle" style="margin:0;">
-              Create, rotate, and revoke scoped personal/agent API tokens and customer project keys from one place.
+              Manage inbound Brivoson API tokens and encrypted outbound keys for external services (Facebook, Tekmetric, Stripe, LLMs).
             </p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="new-external-btn" class="btn btn-sm hidden">+ Add External Key</button>
             <button type="button" id="new-token-btn" class="btn btn-sm btn-primary">+ Create Token</button>
           </div>
         </div>
@@ -126,7 +145,7 @@
         <section class="card">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
             <div>
-              <h2 style="margin:0 0 2px;">Issued API Tokens</h2>
+              <h2 style="margin:0 0 2px;">Issued API Tokens <span class="direction-tag direction-in">Inbound</span></h2>
               <div class="muted" id="tokens-count" style="font-size:0.86rem;">Loading tokens…</div>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -150,6 +169,38 @@
               </thead>
               <tbody>
                 <tr><td colspan="6" class="muted">Loading tokens…</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- External Service Keys (Outbound) -->
+        <section class="card hidden" id="external-section" style="margin-top:18px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+            <div>
+              <h2 style="margin:0 0 2px;">External Service Keys <span class="direction-tag direction-out">Outbound</span></h2>
+              <div class="muted" id="external-count" style="font-size:0.86rem;">
+                Encrypted third-party credentials Brivoson uses to access external sites (write-only; server-side decryption only).
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <input id="external-filter" type="search" placeholder="Filter external keys…" class="header-search" />
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="external-table">
+              <thead>
+                <tr>
+                  <th>Name / Service</th>
+                  <th>Scope / Env</th>
+                  <th>Identifiers &amp; Hint</th>
+                  <th>Last Rotated</th>
+                  <th>Status</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td colspan="6" class="muted">Loading external keys…</td></tr>
               </tbody>
             </table>
           </div>
@@ -267,6 +318,107 @@
         <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px;">
           <button type="button" class="btn" id="rt-cancel">Cancel</button>
           <button type="submit" class="btn btn-primary" id="rt-submit">Rotate Token</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Add / Edit External Service Key Modal -->
+  <div id="external-secret-modal" class="modal-backdrop hidden">
+    <div class="modal-box" style="max-width:620px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <h2 style="margin:0;" id="es-heading">Add External Service Key</h2>
+        <button type="button" class="btn btn-sm" id="es-close">✕</button>
+      </div>
+      <form id="external-secret-form">
+        <input type="hidden" id="es-id" />
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="es-service">External Service</label>
+            <select id="es-service"></select>
+          </div>
+          <div class="field">
+            <label for="es-name">Label</label>
+            <input id="es-name" type="text" placeholder="e.g. Salas Tekmetric Production" required maxlength="120" />
+          </div>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="es-project">Project Scope</label>
+            <select id="es-project"></select>
+          </div>
+          <div class="field">
+            <label for="es-env">Environment</label>
+            <select id="es-env">
+              <option value="production">Production</option>
+              <option value="sandbox">Sandbox</option>
+              <option value="staging">Staging</option>
+              <option value="development">Development</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="es-metadata-fields"></div>
+
+        <div class="field" id="es-secret-wrap">
+          <label for="es-secret" id="es-secret-label">API Secret / Token</label>
+          <input id="es-secret" type="password" autocomplete="new-password" placeholder="Encrypted at rest (AES-256-GCM)" />
+          <span class="muted" style="font-size:0.76rem;display:block;margin-top:4px;">
+            Stored encrypted and never returned in plaintext to the browser.
+          </span>
+        </div>
+
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="es-expires">Expiration Date (optional)</label>
+            <input id="es-expires" type="date" />
+          </div>
+          <div class="field">
+            <label for="es-notes">Rotation Notes (optional)</label>
+            <input id="es-notes" type="text" placeholder="Where to regenerate this key" />
+          </div>
+        </div>
+
+        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px;">
+          <button type="button" class="btn" id="es-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="es-submit">Save Key</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Rotate External Service Key Modal -->
+  <div id="rotate-external-modal" class="modal-backdrop hidden">
+    <div class="modal-box" style="max-width:520px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <h2 style="margin:0;">Rotate External Secret</h2>
+        <button type="button" class="btn btn-sm" id="re-close">✕</button>
+      </div>
+      <p class="muted" id="re-desc" style="margin-top:0;"></p>
+      <div id="re-guide" class="muted" style="font-size:0.82rem;margin-bottom:12px;"></div>
+      <form id="rotate-external-form">
+        <input type="hidden" id="re-id" />
+        <div class="field">
+          <label for="re-secret">New Secret / API Key</label>
+          <input id="re-secret" type="password" autocomplete="new-password" required placeholder="Paste the new key from the external site" />
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="re-expires">New Expiration Date (optional)</label>
+            <input id="re-expires" type="date" />
+          </div>
+          <div class="field">
+            <label for="re-notes">Rotation Notes</label>
+            <input id="re-notes" type="text" />
+          </div>
+        </div>
+        <p class="muted" style="font-size:0.78rem;margin:8px 0 0;">
+          Replaces the encrypted value immediately and clears cached OAuth tokens (e.g. Tekmetric chatbots).
+        </p>
+        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px;">
+          <button type="button" class="btn" id="re-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="re-submit">Update Secret</button>
         </div>
       </form>
     </div>

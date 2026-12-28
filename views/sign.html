@@ -13,16 +13,33 @@
   <style>
     .sign-wrap { max-width: 860px; margin: 0 auto; padding: 24px 18px 64px; }
     .sign-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+    .sign-paper-stack { display: flex; flex-direction: column; gap: 24px; margin: 0 auto 28px; }
     .sign-paper-sheet {
       background: #ffffff !important;
       color: #1e293b !important;
       border: 1px solid #cbd5e1 !important;
-      border-radius: 4px !important;
-      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.22), 0 2px 6px rgba(0, 0, 0, 0.08);
-      margin: 0 auto 24px;
+      border-radius: 3px !important;
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.24), 0 2px 6px rgba(0, 0, 0, 0.08);
+      margin: 0;
       overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      min-height: 1020px;
     }
-    .paper-top-bar { height: 6px; background: #0b1120; border-bottom: 2px solid #d97706; }
+    .paper-top-bar { height: 6px; background: #0b1120; border-bottom: 2px solid #d97706; flex-shrink: 0; }
+    .paper-running-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 16px 64px 12px;
+      border-bottom: 1px solid #e2e8f0;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-size: 0.72rem;
+      color: #64748b;
+      flex-shrink: 0;
+    }
+    .paper-running-brand { font-weight: 700; letter-spacing: 0.1em; color: #0b1120; }
     .paper-letterhead {
       display: flex;
       align-items: center;
@@ -31,6 +48,7 @@
       flex-wrap: wrap;
       padding: 24px 64px 18px;
       border-bottom: 1px solid #e2e8f0;
+      flex-shrink: 0;
     }
     .paper-brand { display: flex; align-items: center; gap: 12px; }
     .paper-brand-name { font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 700; font-size: 0.95rem; letter-spacing: 0.12em; color: #0b1120; }
@@ -38,7 +56,7 @@
     .paper-meta { text-align: right; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.04em; color: #64748b; }
     .paper-meta-status { color: #b45309; margin-top: 2px; }
     .paper-meta-status.completed { color: #047857; }
-    .paper-body { padding: 36px 64px 56px; font-family: Georgia, 'Times New Roman', Times, serif; font-size: 15px; line-height: 1.65; color: #1e293b; }
+    .paper-body { padding: 32px 64px 40px; font-family: Georgia, 'Times New Roman', Times, serif; font-size: 15px; line-height: 1.65; color: #1e293b; flex: 1; }
     .paper-body .md-body { color: #1e293b; }
     .paper-body .md-body h1 {
       font-family: Georgia, 'Times New Roman', Times, serif;
@@ -129,8 +147,9 @@
       color: #64748b;
     }
     @media (max-width: 720px) {
-      .paper-letterhead, .paper-footer { padding: 18px 20px; }
-      .paper-body { padding: 24px 20px 36px; font-size: 14.5px; }
+      .sign-paper-sheet { min-height: auto; }
+      .paper-letterhead, .paper-running-head, .paper-footer { padding: 14px 20px; }
+      .paper-body { padding: 24px 20px 32px; font-size: 14.5px; }
     }
     .sig-pill { display: inline-block; padding: 2px 9px; border-radius: 5px; font-family: 'Plus Jakarta Sans', sans-serif; font-size: 0.78rem; font-weight: 600; background: #eff6ff; color: #1d4ed8; border: 1px dashed #60a5fa; vertical-align: baseline; }
     .sig-pill.mine { background: #fffbeb; color: #92400e; border: 1.5px solid #d97706; cursor: pointer; box-shadow: 0 1px 3px rgba(217,119,6,0.18); transition: box-shadow 0.15s, transform 0.15s; }

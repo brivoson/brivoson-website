@@ -307,36 +307,120 @@
         <div class="signer-chips">${chipsHtml}</div>
       </div>
       ${guideBarHtml}
-      <article class="sign-paper-sheet" id="sign-doc-article">
-        <div class="paper-top-bar"></div>
-        <div class="paper-letterhead">
-          <div class="paper-brand">
-            <img src="/favicon.svg" alt="Brivoson LLC" width="32" height="32" />
-            <div>
-              <div class="paper-brand-name">BRIVOSON LLC</div>
-              <div class="paper-brand-sub">TEXAS LIMITED LIABILITY COMPANY &bull; BRIVOSON.COM</div>
+      <div class="sign-paper-stack" id="sign-doc-article">
+        <article class="sign-paper-sheet">
+          <div class="paper-top-bar"></div>
+          <div class="paper-letterhead">
+            <div class="paper-brand">
+              <img src="/favicon.svg" alt="Brivoson LLC" width="32" height="32" />
+              <div>
+                <div class="paper-brand-name">BRIVOSON LLC</div>
+                <div class="paper-brand-sub">TEXAS LIMITED LIABILITY COMPANY &bull; BRIVOSON.COM</div>
+              </div>
+            </div>
+            <div class="paper-meta">
+              <div>DOCUMENT ${esc(doc.doc_key)}</div>
+              <div class="paper-meta-status${doc.status === 'completed' ? ' completed' : ''}">STATUS: ${esc(String(doc.status || 'pending').toUpperCase())}</div>
             </div>
           </div>
-          <div class="paper-meta">
-            <div>DOCUMENT ${esc(doc.doc_key)}</div>
-            <div class="paper-meta-status${doc.status === 'completed' ? ' completed' : ''}">STATUS: ${esc(String(doc.status || 'pending').toUpperCase())}</div>
+          <div class="paper-body">
+            ${renderMarkdown(doc.content_md, signers, signer.signer_key, canEdit)}
           </div>
-        </div>
-        <div class="paper-body">
-          ${renderMarkdown(doc.content_md, signers, signer.signer_key, canEdit)}
-        </div>
-        <div class="paper-footer">
-          <span>Brivoson LLC &bull; brivoson.com &nbsp;|&nbsp; Envelope: ${esc(doc.doc_key)} &nbsp;|&nbsp; Hash: ${esc(shortHash)}</span>
-          <span>ESIGN Act &amp; Texas UETA Electronic Record</span>
-        </div>
-      </article>
+          <div class="paper-footer">
+            <span>Brivoson LLC &bull; brivoson.com &nbsp;|&nbsp; Envelope: ${esc(doc.doc_key)} &nbsp;|&nbsp; Hash: ${esc(shortHash)}</span>
+            <span class="paper-page-num">Page 1 of 1</span>
+          </div>
+        </article>
+      </div>
       ${actionPanel}
     `;
+
+    paginatePaperSheets(doc, shortHash);
 
     if (canEdit) {
       initGuidedFields();
       initSignaturePad();
       updateGuideBar();
+    }
+  }
+
+  function paginatePaperSheets(doc, shortHash) {
+    const stack = document.getElementById('sign-doc-article');
+    if (!stack) return;
+    const firstSheet = stack.querySelector('.sign-paper-sheet');
+    const sourceMd = firstSheet?.querySelector('.paper-body .md-body');
+    if (!firstSheet || !sourceMd) return;
+
+    const blocks = Array.from(sourceMd.children);
+    if (blocks.length <= 1) return;
+
+    // Measure each block's rendered height (including vertical margins) in place before splitting.
+    const measured = blocks.map((el) => {
+      const cs = getComputedStyle(el);
+      const h = el.getBoundingClientRect().height + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+      const text = (el.textContent || '').trim();
+      const tag = el.tagName.toUpperCase();
+      const isStandalone =
+        tag === 'H2' &&
+        /^(EXHIBIT\b|SCHEDULE\b|APPENDIX\b|ATTACHMENT\b|COMPANY RESOLUTION\b|INITIAL RESOLUTION|LLC MEMBERSHIP CERTIFICATE|MEMBERSHIP CERTIFICATE)/i.test(
+          text
+        );
+      const isCertSub = tag === 'H3' && /^Certificate\s+No\./i.test(text);
+      const isHeading = /^H[1-6]$/.test(tag);
+      return { el, h, isStandalone, isCertSub, isHeading };
+    });
+
+    const PAGE1_BUDGET = 820;
+    const NEXT_BUDGET = 890;
+
+    const pages = [[]];
+    let usedH = 0;
+
+    for (let i = 0; i < measured.length; i++) {
+      const item = measured[i];
+      const budget = pages.length === 1 ? PAGE1_BUDGET : NEXT_BUDGET;
+      const curPage = pages[pages.length - 1];
+      const nextH = measured[i + 1] ? measured[i + 1].h : 0;
+
+      const forceBreak = curPage.length > 0 && item.isStandalone;
+      const certBreak = curPage.length > 0 && item.isCertSub && usedH + 280 > budget;
+      const headingOrphanBreak = curPage.length > 0 && item.isHeading && usedH + item.h + Math.min(nextH, 140) > budget;
+      const overflowBreak = curPage.length > 0 && usedH + item.h > budget;
+
+      if (forceBreak || certBreak || headingOrphanBreak || overflowBreak) {
+        pages.push([]);
+        usedH = 0;
+      }
+      pages[pages.length - 1].push(item.el);
+      usedH += item.h;
+    }
+
+    const total = pages.length;
+
+    // Page 1 reuses the existing sheet (with Brivoson executive letterhead)
+    sourceMd.innerHTML = '';
+    pages[0].forEach((el) => sourceMd.appendChild(el));
+    const p1Num = firstSheet.querySelector('.paper-page-num');
+    if (p1Num) p1Num.textContent = `Page 1 of ${total}`;
+
+    // Pages 2..N get clean running headers and footers
+    for (let p = 1; p < total; p++) {
+      const sheet = document.createElement('article');
+      sheet.className = 'sign-paper-sheet';
+      sheet.innerHTML = `
+        <div class="paper-running-head">
+          <span class="paper-running-brand">BRIVOSON LLC</span>
+          <span>${esc(doc.doc_key)} &bull; ${esc(doc.title || '')}</span>
+        </div>
+        <div class="paper-body"><div class="md-body"></div></div>
+        <div class="paper-footer">
+          <span>Brivoson LLC &bull; brivoson.com &nbsp;|&nbsp; Envelope: ${esc(doc.doc_key)} &nbsp;|&nbsp; Hash: ${esc(shortHash)}</span>
+          <span class="paper-page-num">Page ${p + 1} of ${total}</span>
+        </div>
+      `;
+      const bodyMd = sheet.querySelector('.md-body');
+      pages[p].forEach((el) => bodyMd.appendChild(el));
+      stack.appendChild(sheet);
     }
   }
 

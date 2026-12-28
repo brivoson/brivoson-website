@@ -188,7 +188,7 @@
           if (!openRes.ok || !openData.signing_path) throw new Error(openData.error || 'Unable to open signing page');
           location.href = openData.signing_path;
         } catch (err) {
-          alert(err.message);
+          await window.brivosonDialog.alert({ title: 'Unable to Open Signing Page', message: err.message });
           btn.disabled = false;
           btn.textContent = 'Sign Now →';
         }
@@ -199,6 +199,147 @@
       // ignore banner errors
     }
   }
+
+  function openDialogModal({ title, message, input, choices, confirmLabel = 'Confirm', cancelLabel = 'Cancel', danger = false, hideCancel = false }) {
+    return new Promise((resolve) => {
+      const backdrop = document.createElement('div');
+      backdrop.className = 'modal-backdrop';
+      backdrop.style.zIndex = '1200';
+
+      const box = document.createElement('div');
+      box.className = 'modal-box';
+      box.style.maxWidth = '460px';
+      box.setAttribute('role', 'dialog');
+      box.setAttribute('aria-modal', 'true');
+
+      const inputHtml = input
+        ? `<div class="field" style="margin-top:12px;margin-bottom:0;">
+            ${input.label ? `<label for="bv-dlg-input">${esc(input.label)}</label>` : ''}
+            <input id="bv-dlg-input" type="text" placeholder="${esc(input.placeholder || '')}" value="${esc(input.defaultValue || '')}" />
+          </div>`
+        : '';
+
+      const choicesHtml = Array.isArray(choices)
+        ? `<div style="display:flex;flex-direction:column;gap:8px;margin-top:12px;">
+            ${choices
+              .map(
+                (c, i) => `<button type="button" class="btn" data-dlg-choice="${i}" style="display:flex;justify-content:space-between;align-items:center;text-align:left;width:100%;">
+                  <span><strong>${esc(c.label)}</strong></span>
+                  ${c.sublabel ? `<span class="muted" style="font-size:0.8rem;">${esc(c.sublabel)}</span>` : ''}
+                </button>`
+              )
+              .join('')}
+          </div>`
+        : '';
+
+      box.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;">
+          <h3 style="margin:0;font-size:1.05rem;">${esc(title || 'Confirm')}</h3>
+          <button type="button" class="btn btn-sm" data-dlg-close aria-label="Close">✕</button>
+        </div>
+        ${message ? `<p class="muted" style="margin:0;font-size:0.9rem;line-height:1.5;white-space:pre-line;">${esc(message)}</p>` : ''}
+        ${inputHtml}
+        ${choicesHtml}
+        ${
+          Array.isArray(choices)
+            ? `<div style="display:flex;justify-content:flex-end;margin-top:14px;">
+                <button type="button" class="btn" data-dlg-cancel>${esc(cancelLabel)}</button>
+              </div>`
+            : `<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px;">
+                ${hideCancel ? '' : `<button type="button" class="btn" data-dlg-cancel>${esc(cancelLabel)}</button>`}
+                <button type="button" class="btn ${danger ? 'btn-danger' : 'btn-primary'}" data-dlg-ok>${esc(confirmLabel)}</button>
+              </div>`
+        }
+      `;
+
+      backdrop.appendChild(box);
+      document.body.appendChild(backdrop);
+
+      let settled = false;
+      function finish(val) {
+        if (settled) return;
+        settled = true;
+        document.removeEventListener('keydown', onKey);
+        backdrop.remove();
+        resolve(val);
+      }
+
+      const inpEl = box.querySelector('#bv-dlg-input');
+      const okBtn = box.querySelector('[data-dlg-ok]');
+
+      function onKey(e) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          finish(input ? null : choices ? null : false);
+        } else if (e.key === 'Enter' && input && document.activeElement === inpEl) {
+          e.preventDefault();
+          finish(inpEl.value);
+        }
+      }
+      document.addEventListener('keydown', onKey);
+
+      backdrop.addEventListener('click', (e) => {
+        if (e.target === backdrop) finish(input ? null : choices ? null : false);
+      });
+      box.querySelector('[data-dlg-close]')?.addEventListener('click', () => finish(input ? null : choices ? null : false));
+      box.querySelector('[data-dlg-cancel]')?.addEventListener('click', () => finish(input ? null : choices ? null : false));
+      okBtn?.addEventListener('click', () => finish(input ? inpEl.value : true));
+      box.querySelectorAll('[data-dlg-choice]').forEach((btn) => {
+        btn.addEventListener('click', () => finish(choices[Number(btn.dataset.dlgChoice)].value));
+      });
+
+      setTimeout(() => {
+        if (inpEl) {
+          inpEl.focus();
+          inpEl.select();
+        } else {
+          okBtn?.focus();
+        }
+      }, 10);
+    });
+  }
+
+  window.brivosonDialog = {
+    confirm(opts) {
+      const o = typeof opts === 'string' ? { message: opts } : opts || {};
+      return openDialogModal({
+        title: o.title || 'Please Confirm',
+        message: o.message || '',
+        confirmLabel: o.confirmLabel || 'Confirm',
+        cancelLabel: o.cancelLabel || 'Cancel',
+        danger: Boolean(o.danger),
+      });
+    },
+    prompt(opts) {
+      const o = typeof opts === 'string' ? { message: opts } : opts || {};
+      return openDialogModal({
+        title: o.title || 'Enter Details',
+        message: o.message || '',
+        input: { label: o.label || '', placeholder: o.placeholder || '', defaultValue: o.defaultValue || '' },
+        confirmLabel: o.confirmLabel || 'Continue',
+        cancelLabel: o.cancelLabel || 'Cancel',
+        danger: Boolean(o.danger),
+      });
+    },
+    alert(opts) {
+      const o = typeof opts === 'string' ? { message: opts } : opts || {};
+      return openDialogModal({
+        title: o.title || 'Notice',
+        message: o.message || '',
+        confirmLabel: o.okLabel || 'OK',
+        hideCancel: true,
+      });
+    },
+    choose(opts) {
+      const o = opts || {};
+      return openDialogModal({
+        title: o.title || 'Select an Option',
+        message: o.message || '',
+        choices: o.choices || [],
+        cancelLabel: o.cancelLabel || 'Cancel',
+      });
+    },
+  };
 
   window.initAdminShell = function initAdminShell(user) {
     renderSidebar(activeKey, user);

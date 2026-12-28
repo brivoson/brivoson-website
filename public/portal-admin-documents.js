@@ -789,7 +789,12 @@
           const msg = stubs.length
             ? `There are ${stubs.length} unfilled bracketed stub(s). Locking the contract for signature prevents further edits. Continue to sign?`
             : 'Lock this contract and open your signing page now?';
-          if (!confirm(msg)) return;
+          const ok = await window.brivosonDialog.confirm({
+            title: 'Lock & Sign Contract',
+            message: msg,
+            confirmLabel: 'Lock & Sign',
+          });
+          if (!ok) return;
         }
         const res = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/start-signing`, {
           method: 'POST',
@@ -798,13 +803,15 @@
         if (res.signing_path) {
           location.href = res.signing_path;
         } else if (res.needs_selection && Array.isArray(res.signers)) {
-          const choices = res.signers.map((s, i) => `${i + 1}. ${s.name} (${s.email})`).join('\n');
-          const pick = prompt(`Choose signer number to sign as:\n${choices}`, '1');
-          const chosen = res.signers[Number(pick) - 1];
-          if (!chosen) return;
+          const chosenId = await window.brivosonDialog.choose({
+            title: 'Choose Signer',
+            message: 'Select which signer you are signing as:',
+            choices: res.signers.map((s) => ({ label: s.name, sublabel: s.email, value: s.id })),
+          });
+          if (!chosenId) return;
           const res2 = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/start-signing`, {
             method: 'POST',
-            body: JSON.stringify({ signer_id: chosen.id }),
+            body: JSON.stringify({ signer_id: chosenId }),
           });
           if (res2.signing_path) location.href = res2.signing_path;
         }
@@ -816,7 +823,12 @@
     document.getElementById('doc-send-btn')?.addEventListener('click', async () => {
       try {
         await saveDraft(true);
-        if (!confirm('Lock this document and send signing links to all listed signers?')) return;
+        const ok = await window.brivosonDialog.confirm({
+          title: 'Send Signing Links',
+          message: 'Lock this document and send signing links to all listed signers?',
+          confirmLabel: 'Lock & Send',
+        });
+        if (!ok) return;
         const res = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/send`, { method: 'POST' });
         activeDoc = res.document;
         recentSigningLinks = res.signing_links || [];
@@ -828,7 +840,14 @@
     });
 
     document.getElementById('doc-void-btn')?.addEventListener('click', async () => {
-      const reason = prompt('Reason for voiding this document (optional):', '');
+      const reason = await window.brivosonDialog.prompt({
+        title: `Void ${activeDoc.doc_key}`,
+        message: 'Voiding invalidates all outstanding signing links for this document.',
+        label: 'Reason (optional)',
+        placeholder: 'e.g. Duplicate contract, updated legal name',
+        confirmLabel: 'Void Document',
+        danger: true,
+      });
       if (reason === null) return;
       try {
         activeDoc = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/void`, {
@@ -876,9 +895,20 @@
     });
 
     document.getElementById('doc-use-tpl-btn')?.addEventListener('click', async () => {
-      const title = prompt('New contract title:', activeDoc.title);
+      const title = await window.brivosonDialog.prompt({
+        title: 'Create Contract from Template',
+        label: 'New contract title',
+        defaultValue: activeDoc.title,
+        confirmLabel: 'Next',
+      });
       if (!title || !title.trim()) return;
-      const taskKey = prompt('Linked task key (optional, e.g. admin-9):', '');
+      const taskKey = await window.brivosonDialog.prompt({
+        title: 'Link to Task (Optional)',
+        label: 'Task key (e.g. admin-9)',
+        placeholder: 'Leave blank for no linked task',
+        confirmLabel: 'Create Draft',
+      });
+      if (taskKey === null) return;
       try {
         const created = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/use-template`, {
           method: 'POST',
@@ -897,9 +927,12 @@
       try {
         const shouldVoidOld =
           activeDoc.status === 'pending' &&
-          confirm(
-            `Void the current pending contract (${activeDoc.doc_key}) now so signers are not asked to sign both copies?`
-          );
+          (await window.brivosonDialog.confirm({
+            title: 'Void Current Pending Contract?',
+            message: `Void ${activeDoc.doc_key} now so signers are not asked to sign both copies?`,
+            confirmLabel: 'Void Old & Duplicate',
+            cancelLabel: 'Keep Old Pending',
+          }));
         const copy = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/duplicate`, { method: 'POST' });
         if (shouldVoidOld) {
           await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/void`, {
@@ -916,7 +949,13 @@
     });
 
     document.getElementById('doc-del-btn')?.addEventListener('click', async () => {
-      if (!confirm(`Permanently delete ${activeDoc.doc_key}?`)) return;
+      const ok = await window.brivosonDialog.confirm({
+        title: `Delete ${activeDoc.doc_key}`,
+        message: `Permanently delete ${activeDoc.doc_key}? This cannot be undone.`,
+        confirmLabel: 'Delete Permanently',
+        danger: true,
+      });
+      if (!ok) return;
       try {
         await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}`, { method: 'DELETE' });
         toast('Document deleted');
@@ -927,7 +966,13 @@
     });
 
     document.getElementById('doc-email-pdf-btn')?.addEventListener('click', async () => {
-      const extra = prompt('Optional extra email addresses (comma-separated), or leave blank to email all signers:', '');
+      const extra = await window.brivosonDialog.prompt({
+        title: 'Email Executed PDF',
+        message: 'Leave blank to email all signers, or add extra comma-separated email addresses.',
+        label: 'Extra recipients (optional)',
+        placeholder: 'name@example.com, other@example.com',
+        confirmLabel: 'Send Email',
+      });
       if (extra === null) return;
       try {
         const res = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/email-pdf`, {
@@ -976,7 +1021,12 @@
 
       const insField = e.target.closest('[data-insert-field]');
       if (insField) {
-        const label = prompt('Field label (e.g. Notice Address, Middle Name):', '');
+        const label = await window.brivosonDialog.prompt({
+          title: 'Insert Signer Field',
+          label: 'Field label',
+          placeholder: 'e.g. Notice Address, Middle Name',
+          confirmLabel: 'Insert Field',
+        });
         if (label && label.trim()) {
           insertAtCursor(`{{field:${insField.dataset.insertField}:${label.trim()}}}`);
         }
@@ -1013,7 +1063,12 @@
 
       const restoreBtn = e.target.closest('[data-restore-rev]');
       if (restoreBtn) {
-        if (!confirm('Restore this revision into the current draft?')) return;
+        const ok = await window.brivosonDialog.confirm({
+          title: 'Restore Revision',
+          message: 'Restore this revision into the current draft?',
+          confirmLabel: 'Restore',
+        });
+        if (!ok) return;
         try {
           activeDoc = await api(
             `${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/revisions/${Number(restoreBtn.dataset.restoreRev)}/restore`,

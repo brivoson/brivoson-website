@@ -108,8 +108,14 @@ function createSignPublicRouter({ cfg, mailer }) {
         sent_at: doc.sent_at,
         completed_at: doc.completed_at,
       },
-      signer: formatSigner(freshSigner, { includeEmail: true }),
-      signers: allSigners.map((s) => formatSigner(s, { includeEmail: false })),
+      signer: {
+        ...formatSigner(freshSigner, { includeEmail: true }),
+        has_signature_image: Boolean(freshSigner.status === 'signed' && freshSigner.signature_png_name),
+      },
+      signers: allSigners.map((s) => ({
+        ...formatSigner(s, { includeEmail: false }),
+        has_signature_image: Boolean(s.status === 'signed' && s.signature_png_name),
+      })),
     });
   });
 
@@ -240,8 +246,14 @@ function createSignPublicRouter({ cfg, mailer }) {
         task_attachment_id: finalDoc.task_attachment_id || null,
         completed_at: finalDoc.completed_at,
       },
-      signer: formatSigner(freshSigner, { includeEmail: true }),
-      signers: allSigners.map((s) => formatSigner(s, { includeEmail: false })),
+      signer: {
+        ...formatSigner(freshSigner, { includeEmail: true }),
+        has_signature_image: Boolean(freshSigner.status === 'signed' && freshSigner.signature_png_name),
+      },
+      signers: allSigners.map((s) => ({
+        ...formatSigner(s, { includeEmail: false }),
+        has_signature_image: Boolean(s.status === 'signed' && s.signature_png_name),
+      })),
     });
   });
 
@@ -390,6 +402,30 @@ function createSignPublicRouter({ cfg, mailer }) {
       returned_to_draft: Boolean(newVersion),
       version_number: newVersion,
     });
+  });
+
+  // GET /api/sign/:token/signature/:signerKey — serve rendered signature PNG for any signed signer on this document
+  router.get('/:token/signature/:signerKey', (req, res) => {
+    const found = findSignerByToken(req.params.token);
+    if (!found) return res.status(404).end();
+    const { doc } = found;
+    if (doc.status === 'draft' || doc.status === 'voided') return res.status(404).end();
+
+    const targetKey = String(req.params.signerKey || '').trim().toLowerCase();
+    const target = db
+      .prepare('SELECT * FROM document_signers WHERE document_id = ? AND LOWER(signer_key) = ?')
+      .get(doc.id, targetKey);
+    if (!target || target.status !== 'signed' || !target.signature_png_name) {
+      return res.status(404).end();
+    }
+
+    const fullPath = path.join(DOCUMENTS_DIR, path.basename(target.signature_png_name));
+    if (!fs.existsSync(fullPath)) return res.status(404).end();
+
+    res.setHeader('Content-Type', 'image/png');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.sendFile(fullPath);
   });
 
   // GET /api/sign/:token/pdf

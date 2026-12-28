@@ -81,7 +81,13 @@
           return `\`[Date: ${label}]\``;
         }
         if (s && s.status === 'signed') {
-          return `<span class="sig-pill signed">✓ Signed: ${esc(s.signed_name || s.name)}</span>`;
+          const signedLabel = s.signed_name || s.name;
+          const dateStr = s.signed_at ? String(s.signed_at).slice(0, 10) : '';
+          if (s.has_signature_image) {
+            const imgUrl = `/api/sign/${encodeURIComponent(token)}/signature/${encodeURIComponent(key)}`;
+            return `<span class="sig-stamp"><img src="${esc(imgUrl)}" alt="Signature of ${esc(signedLabel)}" class="sig-stamp-img" /><span class="sig-stamp-cap">Digitally signed by ${esc(signedLabel)}${dateStr ? ` (${esc(dateStr)})` : ''}</span></span>`;
+          }
+          return `<span class="sig-pill signed">✓ Signed: ${esc(signedLabel)}</span>`;
         }
         const isMine = key === myKeyLower;
         if (isMine && canEdit) {

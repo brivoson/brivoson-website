@@ -619,3 +619,59 @@ test('POST /api/portal/admin/documents/preview-pdf renders unsaved draft without
   ).json();
   assert.equal(afterList.length, beforeList.length);
 });
+
+test('prevents sending or signing a duplicate pending copy until the original is voided', async () => {
+  const c1 = await (
+    await fetch(`${baseUrl}/api/portal/admin/documents`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({
+        title: 'Brivoson NDA Agreement',
+        content_md: '# NDA\n{{signature:phil}}',
+        signers: [{ signer_key: 'phil', name: 'Phillip Breedlove', email: 'phil@brivoson.com' }],
+      }),
+    })
+  ).json();
+
+  const send1 = await fetch(`${baseUrl}/api/portal/admin/documents/${c1.doc_key}/send`, {
+    method: 'POST',
+    headers: { Cookie: adminCookie },
+  });
+  assert.equal(send1.status, 200);
+
+  const dup = await (
+    await fetch(`${baseUrl}/api/portal/admin/documents/${c1.doc_key}/duplicate`, {
+      method: 'POST',
+      headers: { Cookie: adminCookie },
+    })
+  ).json();
+  assert.equal(dup.title, 'Brivoson NDA Agreement (Copy)');
+
+  // Attempting to send or start-signing the duplicate while original is still pending must return 409
+  const dupSend = await fetch(`${baseUrl}/api/portal/admin/documents/${dup.doc_key}/send`, {
+    method: 'POST',
+    headers: { Cookie: adminCookie },
+  });
+  assert.equal(dupSend.status, 409);
+
+  const dupSign = await fetch(`${baseUrl}/api/portal/admin/documents/${dup.doc_key}/start-signing`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({}),
+  });
+  assert.equal(dupSign.status, 409);
+
+  // Once the original is voided, sending the duplicate succeeds
+  const voidRes = await fetch(`${baseUrl}/api/portal/admin/documents/${c1.doc_key}/void`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ reason: 'Superseded' }),
+  });
+  assert.equal(voidRes.status, 200);
+
+  const dupSendAfterVoid = await fetch(`${baseUrl}/api/portal/admin/documents/${dup.doc_key}/send`, {
+    method: 'POST',
+    headers: { Cookie: adminCookie },
+  });
+  assert.equal(dupSendAfterVoid.status, 200);
+});

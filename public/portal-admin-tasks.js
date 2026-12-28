@@ -107,6 +107,7 @@
     toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2600);
   }
 
+  let currentUser = null;
   let meta = null;
   let tasks = [];
   let activeTask = null;
@@ -116,7 +117,8 @@
 
   try {
     const session = await api('/api/auth/me');
-    if (window.initAdminShell) window.initAdminShell(session.user);
+    currentUser = session.user || session;
+    if (window.initAdminShell) window.initAdminShell(currentUser);
     meta = await api(`${API_BASE}/meta`);
   } catch (err) {
     showMsg(err.message, true);
@@ -375,6 +377,14 @@
       ? ` · <span class="mono" title="Locked SHA-256: ${esc(d.content_sha256)}">🔒 ${esc(d.content_sha256.slice(0, 10))}</span>`
       : '';
 
+    const uEmail = String(currentUser?.email || '').trim().toLowerCase();
+    const uName = String(currentUser?.username || '').trim().toLowerCase();
+    const mySigner =
+      signers.find((s) => uEmail && String(s.email || '').trim().toLowerCase() === uEmail) ||
+      signers.find((s) => uName && String(s.signer_key || '').trim().toLowerCase() === uName) ||
+      null;
+    const iAlreadySigned = Boolean(d.status === 'pending' && mySigner && mySigner.status === 'signed');
+
     return `<div class="file-row" data-doc-key="${esc(d.doc_key)}">
       <div class="file-ico">DOC</div>
       <div class="file-info">
@@ -389,7 +399,13 @@
       </div>
       <div class="file-controls">
         ${d.status === 'draft' ? `<a class="btn btn-sm" href="${esc(docHref)}">Edit Document</a>` : ''}
-        ${d.status === 'draft' || d.status === 'pending' ? `<button type="button" class="btn btn-sm btn-primary" data-sign-contract="${esc(d.doc_key)}">✍ Sign Contract</button>` : ''}
+        ${
+          iAlreadySigned
+            ? '<span class="pill pill-ok">✓ You Signed</span>'
+            : d.status === 'draft' || d.status === 'pending'
+              ? `<button type="button" class="btn btn-sm btn-primary" data-sign-contract="${esc(d.doc_key)}">✍ Sign Contract</button>`
+              : ''
+        }
         ${d.status === 'completed' ? `<a class="btn btn-sm btn-primary" href="${esc(pdfView)}" target="_blank" rel="noopener noreferrer">View Signed PDF</a>` : ''}
         ${d.status === 'pending' ? `<a class="btn btn-sm" href="${esc(pdfView)}" target="_blank" rel="noopener noreferrer">View PDF</a>` : ''}
       </div>

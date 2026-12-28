@@ -45,12 +45,25 @@
   }
 
   // Auth init
+  let currentUser = null;
   try {
     const me = await api('/api/auth/me');
-    if (window.initAdminShell) window.initAdminShell(me.user || me);
+    currentUser = me.user || me;
+    if (window.initAdminShell) window.initAdminShell(currentUser);
   } catch {
     location.href = `/login?next=${encodeURIComponent(location.pathname)}`;
     return;
+  }
+
+  function findCurrentUserSigner(signers = []) {
+    if (!currentUser) return null;
+    const uEmail = String(currentUser.email || '').trim().toLowerCase();
+    const uName = String(currentUser.username || '').trim().toLowerCase();
+    return (
+      signers.find((s) => uEmail && String(s.email || '').trim().toLowerCase() === uEmail) ||
+      signers.find((s) => uName && String(s.signer_key || '').trim().toLowerCase() === uName) ||
+      null
+    );
   }
 
   const listView = document.getElementById('docs-list-view');
@@ -398,6 +411,8 @@
     const isDraft = activeDoc.status === 'draft';
     const isPending = activeDoc.status === 'pending';
     const isCompleted = activeDoc.status === 'completed';
+    const mySigner = findCurrentUserSigner(activeDoc.signers || []);
+    const iAlreadySigned = Boolean(isPending && mySigner && mySigner.status === 'signed');
     const pdfApiUrl = `${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/pdf`;
     const pdfViewUrl = `/view?src=${encodeURIComponent(pdfApiUrl)}&name=${encodeURIComponent(`${activeDoc.title || activeDoc.doc_key}.pdf`)}`;
     const taskHref = activeDoc.source_task_key
@@ -524,7 +539,13 @@
           }
           ${isCompleted ? '<button type="button" class="btn btn-sm" id="doc-email-pdf-btn">Email PDF</button>' : ''}
           ${isCompleted ? '<button type="button" class="btn btn-sm" id="doc-save-wiki-btn">Save to Wiki</button>' : ''}
-          ${isDraft || isPending ? '<button type="button" class="btn btn-sm btn-primary" id="doc-sign-now-btn">✍ Sign Contract</button>' : ''}
+          ${
+            iAlreadySigned
+              ? '<span class="doc-status doc-status-signed">✓ You Signed · Waiting on others</span>'
+              : isDraft || isPending
+                ? '<button type="button" class="btn btn-sm btn-primary" id="doc-sign-now-btn">✍ Sign Contract</button>'
+                : ''
+          }
           ${isDraft ? '<button type="button" class="btn btn-sm" id="doc-send-btn">Send Links</button>' : ''}
           ${isPending ? '<button type="button" class="btn btn-sm" id="doc-remind-btn">Send Reminder</button>' : ''}
           ${activeDoc.is_template ? '<button type="button" class="btn btn-sm btn-primary" id="doc-use-tpl-btn">Use Template</button>' : ''}
@@ -874,9 +895,20 @@
 
     document.getElementById('doc-dup-btn')?.addEventListener('click', async () => {
       try {
+        const shouldVoidOld =
+          activeDoc.status === 'pending' &&
+          confirm(
+            `Void the current pending contract (${activeDoc.doc_key}) now so signers are not asked to sign both copies?`
+          );
         const copy = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/duplicate`, { method: 'POST' });
+        if (shouldVoidOld) {
+          await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/void`, {
+            method: 'POST',
+            body: JSON.stringify({ reason: `Replaced by ${copy.doc_key}` }),
+          });
+        }
         recentSigningLinks = [];
-        toast(`Duplicated as ${copy.doc_key}`);
+        toast(shouldVoidOld ? `Voided ${activeDoc.doc_key} and created ${copy.doc_key}` : `Duplicated as ${copy.doc_key}`);
         navigate(`${BASE_PATH}/${encodeURIComponent(copy.doc_key)}`);
       } catch (err) {
         toast(err.message, true);

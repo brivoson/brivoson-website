@@ -32,6 +32,25 @@ const { renderPdfBuffer } = require('../lib/documentPdf');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+function normalizeContractTitle(title) {
+  return String(title || '')
+    .replace(/\s*\(copy\)\s*$/i, '')
+    .trim()
+    .toLowerCase();
+}
+
+function findDuplicatePendingContract(doc) {
+  const targetTitle = normalizeContractTitle(doc.title);
+  if (!targetTitle) return null;
+  const taskKey = String(doc.source_task_key || '').trim();
+  const candidates = taskKey
+    ? db
+        .prepare("SELECT id, doc_key, title FROM documents WHERE id != ? AND status = 'pending' AND LOWER(source_task_key) = LOWER(?)")
+        .all(doc.id, taskKey)
+    : db.prepare("SELECT id, doc_key, title FROM documents WHERE id != ? AND status = 'pending'").all(doc.id);
+  return candidates.find((c) => normalizeContractTitle(c.title) === targetTitle) || null;
+}
+
 function sanitizeSignersInput(rawSigners) {
   if (!Array.isArray(rawSigners)) return [];
   const usedKeys = new Set();
@@ -521,6 +540,12 @@ function createAdminDocumentsRouter({ cfg, mailer }) {
     if (!String(doc.content_md || '').trim()) {
       return res.status(400).json({ error: 'Document content cannot be empty before sending.' });
     }
+    const dupPending = findDuplicatePendingContract(doc);
+    if (dupPending) {
+      return res.status(409).json({
+        error: `An active pending copy of this contract (${dupPending.doc_key}) is already awaiting signatures. Void ${dupPending.doc_key} first so signers are not asked to sign twice.`,
+      });
+    }
 
     const signers = db
       .prepare('SELECT * FROM document_signers WHERE document_id = ? ORDER BY sign_order ASC, id ASC')
@@ -616,6 +641,12 @@ function createAdminDocumentsRouter({ cfg, mailer }) {
     if (doc.status === 'draft') {
       if (!String(doc.content_md || '').trim()) {
         return res.status(400).json({ error: 'Document content cannot be empty before signing.' });
+      }
+      const dupPending = findDuplicatePendingContract(doc);
+      if (dupPending) {
+        return res.status(409).json({
+          error: `An active pending copy of this contract (${dupPending.doc_key}) is already awaiting signatures. Void ${dupPending.doc_key} first so signers are not asked to sign twice.`,
+        });
       }
       for (const s of signers) {
         if (!s.name || !EMAIL_RE.test(s.email || '')) {

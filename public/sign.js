@@ -235,12 +235,34 @@
 
           <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-danger" id="sig-decline-btn">Decline</button>
+              <button type="button" class="btn btn-danger" id="sig-decline-btn">Reject Contract</button>
               <button type="button" class="btn" id="sig-changes-btn">Need changes?</button>
             </div>
             <button type="button" class="btn btn-primary" id="sig-submit-btn">Sign &amp; Submit Document</button>
           </div>
         </section>
+
+        <!-- Reject & Void Contract Modal -->
+        <div id="reject-modal" class="modal-backdrop hidden">
+          <div class="modal-box" style="max-width:520px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
+              <h2 style="margin:0;font-size:1.1rem;">Reject Contract</h2>
+              <button type="button" class="btn btn-sm" id="rm-close">✕</button>
+            </div>
+            <p class="muted" style="margin:0 0 12px;font-size:0.86rem;">
+              Rejecting will void this contract and send your comment as a message to our team so a revised version can be prepared.
+            </p>
+            <div id="rm-err" class="banner banner-err hidden"></div>
+            <div class="field">
+              <label for="rm-reason">Reason / Comment</label>
+              <textarea id="rm-reason" rows="4" placeholder="Let us know why you are rejecting or what needs to be changed…"></textarea>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px;">
+              <button type="button" class="btn" id="rm-cancel">Cancel</button>
+              <button type="button" class="btn btn-danger" id="rm-submit">Reject &amp; Void Contract</button>
+            </div>
+          </div>
+        </div>
 
         <!-- Request Changes / Edit Mode Modal -->
         <div id="changes-modal" class="modal-backdrop hidden">
@@ -432,9 +454,21 @@
       });
     });
 
-    document.getElementById('sig-decline-btn').addEventListener('click', async () => {
-      const reason = prompt('Optional reason for declining:', '');
-      if (reason === null) return;
+    const rmModal = document.getElementById('reject-modal');
+    const closeRm = () => rmModal?.classList.add('hidden');
+    document.getElementById('sig-decline-btn')?.addEventListener('click', () => {
+      rmModal?.classList.remove('hidden');
+      document.getElementById('rm-reason')?.focus();
+    });
+    document.getElementById('rm-close')?.addEventListener('click', closeRm);
+    document.getElementById('rm-cancel')?.addEventListener('click', closeRm);
+    document.getElementById('rm-submit')?.addEventListener('click', async () => {
+      const rmErr = document.getElementById('rm-err');
+      const reason = (document.getElementById('rm-reason')?.value || '').trim();
+      const btn = document.getElementById('rm-submit');
+      btn.disabled = true;
+      btn.textContent = 'Rejecting…';
+      rmErr?.classList.add('hidden');
       try {
         const res = await fetch(`/api/sign/${encodeURIComponent(token)}/decline`, {
           method: 'POST',
@@ -442,10 +476,21 @@
           body: JSON.stringify({ reason }),
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'Failed to decline');
-        await load();
+        if (!res.ok) throw new Error(data.error || 'Failed to reject contract');
+        closeRm();
+        root.innerHTML = `<section class="card">
+          <div class="banner banner-err" style="margin:0 0 12px;">
+            <strong>Contract Rejected &amp; Voided.</strong> Your comment has been sent to the team.
+          </div>
+          ${reason ? `<p class="muted" style="margin:0;white-space:pre-wrap;">${esc(reason)}</p>` : ''}
+        </section>`;
       } catch (err) {
-        showErr(err.message);
+        if (rmErr) {
+          rmErr.textContent = err.message;
+          rmErr.classList.remove('hidden');
+        }
+        btn.disabled = false;
+        btn.textContent = 'Reject & Void Contract';
       }
     });
 

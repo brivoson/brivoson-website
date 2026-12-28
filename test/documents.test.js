@@ -675,3 +675,56 @@ test('prevents sending or signing a duplicate pending copy until the original is
   });
   assert.equal(dupSendAfterVoid.status, 200);
 });
+
+test('signer rejecting a contract voids the document and posts a message to the linked task', async () => {
+  const task = await (
+    await fetch(`${baseUrl}/api/portal/admin/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ project_slug: 'admin', title: 'Reject Flow Task' }),
+    })
+  ).json();
+
+  const doc = await (
+    await fetch(`${baseUrl}/api/portal/admin/documents`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({
+        title: 'Client Proposal Agreement',
+        source_task_key: task.task_key,
+        content_md: '# Proposal\n{{signature:client}}',
+        signers: [{ signer_key: 'client', name: 'Jane Client', email: 'jane@example.com' }],
+      }),
+    })
+  ).json();
+
+  const sent = await (
+    await fetch(`${baseUrl}/api/portal/admin/documents/${doc.doc_key}/send`, {
+      method: 'POST',
+      headers: { Cookie: adminCookie },
+    })
+  ).json();
+  const tok = sent.signing_links[0].url.split('/sign/')[1];
+
+  const rejRes = await fetch(`${baseUrl}/api/sign/${tok}/decline`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ reason: 'Please adjust the payment schedule to Net 30.' }),
+  });
+  assert.equal(rejRes.status, 200);
+  const rejData = await rejRes.json();
+  assert.equal(rejData.status, 'voided');
+
+  const updatedDoc = await (
+    await fetch(`${baseUrl}/api/portal/admin/documents/${doc.doc_key}`, { headers: { Cookie: adminCookie } })
+  ).json();
+  assert.equal(updatedDoc.status, 'voided');
+
+  const updatedTask = await (
+    await fetch(`${baseUrl}/api/portal/admin/tasks/${task.task_key}`, { headers: { Cookie: adminCookie } })
+  ).json();
+  assert.ok(
+    (updatedTask.notes || []).some((n) => n.body.includes('Please adjust the payment schedule to Net 30.')),
+    'Expected rejection comment to be posted as a task message'
+  );
+});

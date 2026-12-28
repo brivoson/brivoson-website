@@ -367,14 +367,15 @@
     const docHref = `/portal/admin/documents/${encodeURIComponent(d.doc_key)}`;
     const pdfApi = `/api/portal/admin/documents/${encodeURIComponent(d.doc_key)}/pdf`;
     const pdfView = viewerUrlFor(pdfApi, `${d.title || d.doc_key}.pdf`);
+    const isVoided = d.status === 'voided';
     const signerPills = signers
-      .map(
-        (s) =>
-          `<span class="pill ${s.status === 'signed' ? 'pill-ok' : 'pill-muted'}">${s.status === 'signed' ? '✓' : '○'} ${esc(s.name)}</span>`
-      )
+      .map((s) => {
+        const pillCls = isVoided ? 'pill-muted' : s.status === 'signed' ? 'pill-ok' : 'pill-muted';
+        return `<span class="pill ${pillCls}">${s.status === 'signed' ? '✓' : '○'} ${esc(s.name)}</span>`;
+      })
       .join(' ');
     const hashInfo = d.content_sha256
-      ? ` · <span class="mono" title="Locked SHA-256: ${esc(d.content_sha256)}">🔒 ${esc(d.content_sha256.slice(0, 10))}</span>`
+      ? ` · <span class="mono" title="Locked SHA-256: ${esc(d.content_sha256)}">${isVoided ? '' : '🔒 '}${esc(d.content_sha256.slice(0, 10))}</span>`
       : '';
 
     const uEmail = String(currentUser?.email || '').trim().toLowerCase();
@@ -384,12 +385,14 @@
       signers.find((s) => uName && String(s.signer_key || '').trim().toLowerCase() === uName) ||
       null;
     const iAlreadySigned = Boolean(d.status === 'pending' && mySigner && mySigner.status === 'signed');
+    const rowStyle = isVoided ? ' style="opacity:0.46;filter:grayscale(1);"' : '';
+    const linkStyle = isVoided ? ' style="color:inherit;text-decoration:line-through;"' : '';
 
-    return `<div class="file-row" data-doc-key="${esc(d.doc_key)}">
+    return `<div class="file-row" data-doc-key="${esc(d.doc_key)}"${rowStyle}>
       <div class="file-ico">DOC</div>
       <div class="file-info">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-          <a href="${esc(docHref)}" class="file-name">${esc(d.title)}</a>
+          <a href="${esc(docHref)}" class="file-name"${linkStyle}>${esc(d.title)}</a>
           <span class="pill ${d.status === 'completed' ? 'pill-ok' : d.status === 'pending' ? 'pill-warn' : 'pill-muted'}">${esc(d.status)}</span>
         </div>
         <div class="muted" style="font-size:0.78rem;margin-top:2px;">

@@ -254,8 +254,14 @@ function createSignPublicRouter({ cfg, mailer }) {
     if (doc.status !== 'pending') return res.status(409).json({ error: `Document is ${doc.status}.` });
     if (signer.status === 'signed') return res.status(409).json({ error: 'You have already signed this document.' });
 
-    const reason = String(req.body?.reason || '').trim().slice(0, 500);
-    db.prepare("UPDATE document_signers SET status = 'declined', decline_reason = ? WHERE id = ?").run(reason, signer.id);
+    const reason = String(req.body?.reason || '').trim().slice(0, 2000);
+    db.transaction(() => {
+      db.prepare("UPDATE document_signers SET status = 'declined', decline_reason = ? WHERE id = ?").run(reason, signer.id);
+      db.prepare("UPDATE documents SET status = 'voided', voided_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(
+        doc.id
+      );
+      db.prepare("UPDATE document_signers SET token_hash = '' WHERE document_id = ?").run(doc.id);
+    })();
 
     recordDocEvent(doc.id, {
       signerId: signer.id,
@@ -263,24 +269,40 @@ function createSignPublicRouter({ cfg, mailer }) {
       actor: signer.name,
       ip: clientIp(req),
       userAgent: req.get('user-agent') || '',
-      details: { reason },
+      details: { reason, voided: true },
     });
+
+    if (doc.source_task_key) {
+      const task = db
+        .prepare('SELECT id FROM tasks WHERE LOWER(task_key) = LOWER(?) AND deleted_at IS NULL')
+        .get(doc.source_task_key);
+      if (task) {
+        const noteBody = reason
+          ? `**${signer.name}** rejected and voided **${doc.doc_key}** (${doc.title}):\n\n${reason}`
+          : `**${signer.name}** rejected and voided **${doc.doc_key}** (${doc.title}).`;
+        db.prepare(
+          `INSERT INTO task_notes (task_id, author, body, kind, client_visible)
+           VALUES (?, ?, ?, 'comment', 1)`
+        ).run(task.id, signer.name, noteBody);
+        db.prepare("UPDATE tasks SET updated_at = datetime('now') WHERE id = ?").run(task.id);
+      }
+    }
 
     void notifyAdminsContractEvent({
       cfg,
       mailer,
       doc,
-      title: `Contract Declined: ${doc.title}`,
-      description: `**${signer.name}** declined to sign **${doc.title}** (${doc.doc_key}).`,
+      title: `Contract Rejected & Voided: ${doc.title}`,
+      description: `**${signer.name}** rejected **${doc.title}** (${doc.doc_key}). The contract has been voided.`,
       color: 0xdc2626,
       fields: [
         { name: 'Signer', value: `${signer.name} (${signer.email})`, inline: true },
-        reason ? { name: 'Reason', value: reason, inline: false } : null,
+        reason ? { name: 'Comment', value: reason.slice(0, 1000), inline: false } : null,
         doc.source_task_key ? { name: 'Task', value: doc.source_task_key, inline: true } : null,
       ],
     });
 
-    res.json({ ok: true, status: 'declined' });
+    res.json({ ok: true, status: 'voided', signer_status: 'declined' });
   });
 
   // POST /api/sign/:token/request-changes — signer suggests changes or proposes a revised draft before signing

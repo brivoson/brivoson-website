@@ -1,0 +1,702 @@
+'use strict';
+
+(async function () {
+  const BASE_PATH = '/portal/admin/documents';
+  const API_BASE = '/api/portal/admin/documents';
+
+  function esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function formatAgo(sql) {
+    if (!sql) return '—';
+    const norm = String(sql).includes('T') ? sql : `${sql.replace(' ', 'T')}Z`;
+    const ts = Date.parse(norm);
+    if (Number.isNaN(ts)) return String(sql);
+    const sec = Math.max(0, Math.round((Date.now() - ts) / 1000));
+    if (sec < 60) return 'just now';
+    if (sec < 3600) return `${Math.floor(sec / 60)}m ago`;
+    if (sec < 86400) return `${Math.floor(sec / 3600)}h ago`;
+    return new Date(ts).toLocaleDateString();
+  }
+
+  async function api(url, opts = {}) {
+    const headers = { 'Content-Type': 'application/json', ...(opts.headers || {}) };
+    const res = await fetch(url, { ...opts, headers });
+    if (res.status === 204) return null;
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    return data;
+  }
+
+  const toastEl = document.getElementById('toast-box');
+  let toastTimer = null;
+  function toast(msg, isError = false) {
+    if (!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.className = `toast-box ${isError ? 'toast-err' : ''}`;
+    toastEl.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 3600);
+  }
+
+  // Auth init
+  try {
+    const me = await api('/api/auth/me');
+    if (window.initAdminShell) window.initAdminShell(me.user || me);
+  } catch {
+    location.href = `/login?next=${encodeURIComponent(location.pathname)}`;
+    return;
+  }
+
+  const listView = document.getElementById('docs-list-view');
+  const detailView = document.getElementById('doc-detail-view');
+  const tableBody = document.querySelector('#docs-table tbody');
+  const filterStatus = document.getElementById('filter-status');
+  const filterQ = document.getElementById('filter-q');
+
+  let activeDoc = null;
+  let draftSigners = [];
+  let showPreview = false;
+  let recentSigningLinks = [];
+
+  function currentKeyFromPath() {
+    const prefix = `${BASE_PATH}/`;
+    if (location.pathname.startsWith(prefix)) {
+      return decodeURIComponent(location.pathname.slice(prefix.length)).replace(/\/+$/, '');
+    }
+    return '';
+  }
+
+  function navigate(path) {
+    if (location.pathname !== path) {
+      history.pushState({}, '', path);
+    }
+    route();
+  }
+  window.addEventListener('popstate', route);
+
+  function renderMarkdownWithSigPills(md, signers = []) {
+    const byKey = new Map(signers.map((s) => [String(s.signer_key || '').toLowerCase(), s]));
+    const replaced = String(md || '').replace(
+      /\{\{\s*(signature|sig|date)\s*:\s*([a-z0-9_-]+)\s*\}\}/gi,
+      (_full, kind, rawKey) => {
+        const key = rawKey.toLowerCase();
+        const s = byKey.get(key);
+        const label = s ? s.name : rawKey;
+        if (kind.toLowerCase() === 'date') {
+          if (s && s.status === 'signed' && s.signed_at) {
+            return `\`${String(s.signed_at).slice(0, 10)}\``;
+          }
+          return `\`[Date: ${label}]\``;
+        }
+        if (s && s.status === 'signed') {
+          return `<span class="sig-pill signed">✓ Signed: ${esc(s.signed_name || s.name)}</span>`;
+        }
+        return `<span class="sig-pill">✍ Signature: ${esc(label)}</span>`;
+      }
+    );
+    if (window.marked && window.DOMPurify) {
+      const html = window.marked.parse(replaced, { breaks: true, gfm: true });
+      const clean = window.DOMPurify.sanitize(html, {
+        ADD_ATTR: ['class'],
+        FORBID_ATTR: ['style'],
+        FORBID_TAGS: ['style', 'form'],
+      });
+      return `<div class="md-body">${clean}</div>`;
+    }
+    return `<pre>${esc(replaced)}</pre>`;
+  }
+
+  function detectBracketStubs(md) {
+    const matches = String(md || '').match(/\[[A-Z][A-Z0-9 _/.,-]{2,60}\]/g) || [];
+    const seen = new Set();
+    const out = [];
+    for (const m of matches) {
+      if (m === '[!NOTE]' || m === '[!TIP]' || m === '[!WARNING]' || m === '[!IMPORTANT]') continue;
+      if (!seen.has(m)) {
+        seen.add(m);
+        out.push(m);
+      }
+    }
+    return out;
+  }
+
+  async function loadList() {
+    const params = new URLSearchParams();
+    if (filterStatus.value) params.set('status', filterStatus.value);
+    if (filterQ.value.trim()) params.set('q', filterQ.value.trim());
+    const qs = params.toString() ? `?${params.toString()}` : '';
+    try {
+      const rows = await api(`${API_BASE}${qs}`);
+      if (!rows.length) {
+        tableBody.innerHTML =
+          '<tr><td colspan="5" class="muted">No documents yet. Click <strong>Import from Wiki</strong> or <strong>+ New Document</strong> to get started.</td></tr>';
+        return;
+      }
+      tableBody.innerHTML = rows
+        .map((d) => {
+          const href = `${BASE_PATH}/${encodeURIComponent(d.doc_key)}`;
+          return `<tr>
+            <td class="mono"><a href="${href}" data-open-doc="${esc(d.doc_key)}">${esc(d.doc_key)}</a></td>
+            <td><a href="${href}" data-open-doc="${esc(d.doc_key)}" style="font-weight:600;">${esc(d.title)}</a>${d.source_task_key ? ` <span class="muted mono" style="font-size:0.78rem;">(${esc(d.source_task_key)})</span>` : ''}</td>
+            <td><span class="doc-status doc-status-${esc(d.status)}">${esc(d.status)}</span></td>
+            <td>${d.signed_count} / ${d.signer_count} signed</td>
+            <td class="muted">${esc(formatAgo(d.updated_at))}</td>
+          </tr>`;
+        })
+        .join('');
+    } catch (err) {
+      tableBody.innerHTML = `<tr><td colspan="5" class="muted">Error: ${esc(err.message)}</td></tr>`;
+    }
+  }
+
+  tableBody.addEventListener('click', (e) => {
+    const link = e.target.closest('[data-open-doc]');
+    if (link) {
+      e.preventDefault();
+      navigate(`${BASE_PATH}/${encodeURIComponent(link.dataset.openDoc)}`);
+    }
+  });
+  filterStatus.addEventListener('change', loadList);
+  filterQ.addEventListener('input', () => {
+    clearTimeout(filterQ._t);
+    filterQ._t = setTimeout(loadList, 200);
+  });
+
+  // ── New Document Modal ──
+  const newModal = document.getElementById('new-doc-modal');
+  const closeNewModal = () => newModal.classList.add('hidden');
+  document.getElementById('new-doc-btn').addEventListener('click', () => {
+    document.getElementById('new-doc-form').reset();
+    newModal.classList.remove('hidden');
+    document.getElementById('nd-title').focus();
+  });
+  document.getElementById('nd-close').addEventListener('click', closeNewModal);
+  document.getElementById('nd-cancel').addEventListener('click', closeNewModal);
+  document.getElementById('new-doc-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const created = await api(API_BASE, {
+        method: 'POST',
+        body: JSON.stringify({
+          title: document.getElementById('nd-title').value.trim(),
+          source_task_key: document.getElementById('nd-task').value.trim(),
+          content_md: document.getElementById('nd-content').value,
+        }),
+      });
+      closeNewModal();
+      toast(`Created ${created.doc_key}`);
+      navigate(`${BASE_PATH}/${encodeURIComponent(created.doc_key)}`);
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  // ── Import from Wiki Modal ──
+  const wiModal = document.getElementById('wiki-import-modal');
+  const wiList = document.getElementById('wi-list');
+  document.getElementById('wi-close').addEventListener('click', () => wiModal.classList.add('hidden'));
+  document.getElementById('import-wiki-btn').addEventListener('click', async () => {
+    wiList.innerHTML = '<p class="muted">Loading Markdown files from Internal Wiki…</p>';
+    wiModal.classList.remove('hidden');
+    try {
+      const files = await api(`${API_BASE}/wiki-sources`);
+      if (!files.length) {
+        wiList.innerHTML = '<p class="muted">No Markdown or text files found in the Internal Wiki yet.</p>';
+        return;
+      }
+      wiList.innerHTML = files
+        .map(
+          (f) => `<div class="signer-item" style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
+            <div style="min-width:0;">
+              <div style="font-weight:600;word-break:break-word;">${esc(f.label)}</div>
+              <div class="muted" style="font-size:0.78rem;">${esc(f.space_slug)}/${esc(f.page_slug)} · ${(f.size_bytes / 1024).toFixed(1)} KB</div>
+            </div>
+            <button type="button" class="btn btn-sm btn-primary" data-import-file="${f.id}">Import</button>
+          </div>`
+        )
+        .join('');
+    } catch (err) {
+      wiList.innerHTML = `<div class="banner banner-err">${esc(err.message)}</div>`;
+    }
+  });
+  wiList.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-import-file]');
+    if (!btn) return;
+    btn.disabled = true;
+    try {
+      const created = await api(API_BASE, {
+        method: 'POST',
+        body: JSON.stringify({ source_wiki_file_id: Number(btn.dataset.importFile) }),
+      });
+      wiModal.classList.add('hidden');
+      toast(`Imported into ${created.doc_key}`);
+      navigate(`${BASE_PATH}/${encodeURIComponent(created.doc_key)}`);
+    } catch (err) {
+      toast(err.message, true);
+      btn.disabled = false;
+    }
+  });
+
+  // ── Save PDF to Wiki Modal ──
+  const swModal = document.getElementById('save-wiki-modal');
+  const closeSwModal = () => swModal.classList.add('hidden');
+  document.getElementById('sw-close').addEventListener('click', closeSwModal);
+  document.getElementById('sw-cancel').addEventListener('click', closeSwModal);
+  document.getElementById('save-wiki-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!activeDoc) return;
+    try {
+      const saved = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/save-to-wiki`, {
+        method: 'POST',
+        body: JSON.stringify({
+          space_slug: document.getElementById('sw-space').value.trim(),
+          page_slug: document.getElementById('sw-page').value.trim(),
+          label: document.getElementById('sw-label').value.trim(),
+        }),
+      });
+      closeSwModal();
+      toast(`Saved "${saved.label}" to ${saved.space_slug}/${saved.page_slug}`);
+      await reloadDoc();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  // ── Detail / Editor View ──
+  async function reloadDoc() {
+    if (!activeDoc) return;
+    activeDoc = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}`);
+    draftSigners = (activeDoc.signers || []).map((s) => ({
+      signer_key: s.signer_key,
+      name: s.name,
+      email: s.email,
+      role_label: s.role_label || '',
+    }));
+    renderDetail();
+  }
+
+  function renderDetail() {
+    if (!activeDoc) return;
+    const isDraft = activeDoc.status === 'draft';
+    const isPending = activeDoc.status === 'pending';
+    const isCompleted = activeDoc.status === 'completed';
+    const pdfUrl = `${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/pdf`;
+    document.title = `${activeDoc.doc_key} — ${activeDoc.title}`;
+
+    const stubs = isDraft ? detectBracketStubs(activeDoc.content_md) : [];
+
+    const linksBannerHtml = recentSigningLinks.length
+      ? `<div class="banner banner-ok" style="margin-bottom:14px;">
+          <strong>Signing links generated!</strong> Share these unique links with each signer (also emailed if SMTP is configured):
+          ${recentSigningLinks
+            .map(
+              (l) => `<div class="link-copy-row">
+                <strong style="min-width:130px;">${esc(l.name)}</strong>
+                <input type="text" readonly value="${esc(l.url)}" />
+                <button type="button" class="btn btn-sm" data-copy-link="${esc(l.url)}">Copy</button>
+                <a class="btn btn-sm btn-primary" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">Open</a>
+              </div>`
+            )
+            .join('')}
+        </div>`
+      : '';
+
+    const signersHtml = isDraft
+      ? `${draftSigners
+          .map(
+            (s, idx) => `<div class="signer-item" data-signer-idx="${idx}">
+              <div class="signer-item-grid">
+                <input type="text" placeholder="Full Name" value="${esc(s.name)}" data-sf="name" />
+                <input type="email" placeholder="Email" value="${esc(s.email)}" data-sf="email" />
+                <input type="text" placeholder="Key (e.g. phil)" value="${esc(s.signer_key)}" data-sf="signer_key" class="mono" />
+                <input type="text" placeholder="Role (e.g. Managing Member)" value="${esc(s.role_label)}" data-sf="role_label" />
+              </div>
+              <div class="btn-group" style="margin-top:8px;justify-content:space-between;">
+                <div class="btn-group">
+                  <button type="button" class="btn btn-sm" data-insert-sig="${esc(s.signer_key || `signer-${idx + 1}`)}">+ Signature Tag</button>
+                  <button type="button" class="btn btn-sm" data-insert-date="${esc(s.signer_key || `signer-${idx + 1}`)}">+ Date Tag</button>
+                </div>
+                <button type="button" class="btn btn-sm btn-danger" data-remove-signer="${idx}">Remove</button>
+              </div>
+            </div>`
+          )
+          .join('')}
+          <button type="button" class="btn btn-sm" id="add-signer-btn" style="width:100%;">+ Add Signer</button>`
+      : (activeDoc.signers || [])
+          .map(
+            (s) => `<div class="signer-item">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+                <strong>${esc(s.name)}</strong>
+                <span class="doc-status doc-status-${esc(s.status)}">${esc(s.status)}</span>
+              </div>
+              <div class="muted" style="font-size:0.8rem;margin-top:2px;">${esc(s.email)}${s.role_label ? ` · ${esc(s.role_label)}` : ''}</div>
+              ${s.signed_at ? `<div class="muted" style="font-size:0.76rem;margin-top:4px;">Signed ${esc(s.signed_at)} UTC${s.signed_ip ? ` · IP ${esc(s.signed_ip)}` : ''}</div>` : ''}
+              ${s.decline_reason ? `<div class="muted" style="font-size:0.78rem;color:#b91c1c;margin-top:4px;">Reason: ${esc(s.decline_reason)}</div>` : ''}
+              ${isPending && s.status !== 'signed' ? `<div style="margin-top:8px;"><button type="button" class="btn btn-sm" data-resend-signer="${s.id}">New Link / Resend</button></div>` : ''}
+            </div>`
+          )
+          .join('');
+
+    const stubsCardHtml =
+      isDraft && stubs.length
+        ? `<section class="card" style="margin-bottom:16px;">
+            <h3 style="margin:0 0 6px;">Bracketed Stubs (${stubs.length})</h3>
+            <p class="muted" style="margin:0 0 10px;font-size:0.8rem;">Fill in placeholder stubs across the entire document.</p>
+            ${stubs
+              .map(
+                (st, i) => `<div class="stub-row">
+                  <input type="text" id="stub-val-${i}" placeholder="${esc(st)}" title="${esc(st)}" />
+                  <button type="button" class="btn btn-sm" data-replace-stub="${esc(st)}" data-stub-idx="${i}">Fill</button>
+                </div>`
+              )
+              .join('')}
+          </section>`
+        : '';
+
+    const eventsHtml = (activeDoc.events || []).length
+      ? activeDoc.events
+          .slice(0, 20)
+          .map(
+            (ev) => `<div class="event-row">
+              <span><strong>${esc(ev.event_type)}</strong> · ${esc(ev.actor || 'system')}</span>
+              <span class="muted">${esc(formatAgo(ev.created_at))}</span>
+            </div>`
+          )
+          .join('')
+      : '<p class="muted" style="margin:0;font-size:0.84rem;">No events yet.</p>';
+
+    detailView.innerHTML = `
+      <div class="toolbar-row">
+        <div class="btn-group">
+          <a href="${BASE_PATH}" id="doc-back-btn" class="btn btn-sm">← All Documents</a>
+          <span class="mono" style="font-weight:700;">${esc(activeDoc.doc_key)}</span>
+          <span class="doc-status doc-status-${esc(activeDoc.status)}">${esc(activeDoc.status)}</span>
+        </div>
+        <div class="btn-group">
+          ${isDraft ? '<button type="button" class="btn btn-sm" id="doc-save-btn">Save Draft</button>' : ''}
+          <a class="btn btn-sm" href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer">${isCompleted ? 'Open / Print PDF' : 'Preview PDF'}</a>
+          ${isCompleted ? `<a class="btn btn-sm btn-primary" href="${esc(pdfUrl)}?download=1">Download PDF</a>` : ''}
+          ${isCompleted ? '<button type="button" class="btn btn-sm" id="doc-email-pdf-btn">Email PDF</button>' : ''}
+          ${isCompleted ? '<button type="button" class="btn btn-sm" id="doc-save-wiki-btn">Save to Wiki</button>' : ''}
+          ${isDraft ? '<button type="button" class="btn btn-sm btn-primary" id="doc-send-btn">Send for Signature</button>' : ''}
+          ${!isDraft ? '<button type="button" class="btn btn-sm" id="doc-dup-btn">Duplicate to Draft</button>' : ''}
+          ${isPending ? '<button type="button" class="btn btn-sm btn-danger" id="doc-void-btn">Void</button>' : ''}
+          ${isDraft || activeDoc.status === 'voided' ? '<button type="button" class="btn btn-sm btn-danger" id="doc-del-btn">Delete</button>' : ''}
+        </div>
+      </div>
+
+      ${linksBannerHtml}
+
+      <div class="doc-grid">
+        <div>
+          <section class="card">
+            ${
+              isDraft
+                ? `<div class="form-grid-2" style="margin-bottom:12px;">
+                    <div class="field" style="margin:0;">
+                      <label for="doc-title-in">Title</label>
+                      <input id="doc-title-in" type="text" value="${esc(activeDoc.title)}" />
+                    </div>
+                    <div class="field" style="margin:0;">
+                      <label for="doc-task-in">Linked Task Key</label>
+                      <input id="doc-task-in" type="text" value="${esc(activeDoc.source_task_key || '')}" placeholder="e.g. admin-6" />
+                    </div>
+                  </div>
+                  <div class="toolbar-row" style="margin-bottom:8px;">
+                    <span class="muted" style="font-size:0.82rem;">Use <code>{{signature:key}}</code> and <code>{{date:key}}</code> tags anywhere in the document.</span>
+                    <button type="button" class="btn btn-sm" id="toggle-preview-btn">${showPreview ? 'Edit Markdown' : 'Preview Document'}</button>
+                  </div>
+                  ${
+                    showPreview
+                      ? `<div class="doc-preview-pane">${renderMarkdownWithSigPills(activeDoc.content_md, draftSigners)}</div>`
+                      : `<textarea id="doc-md-ta" class="doc-editor-ta">${esc(activeDoc.content_md)}</textarea>`
+                  }`
+                : `<div style="margin-bottom:12px;">
+                    <h2 style="margin:0 0 4px;">${esc(activeDoc.title)}</h2>
+                    <div class="muted mono" style="font-size:0.78rem;">SHA-256: ${esc(activeDoc.content_sha256 || '—')}</div>
+                  </div>
+                  <div class="doc-preview-pane">${renderMarkdownWithSigPills(activeDoc.content_md, activeDoc.signers || [])}</div>`
+            }
+          </section>
+        </div>
+
+        <div>
+          ${stubsCardHtml}
+
+          <section class="card" style="margin-bottom:16px;">
+            <h3 style="margin:0 0 10px;">Signers</h3>
+            ${signersHtml}
+          </section>
+
+          <section class="card">
+            <h3 style="margin:0 0 8px;">Audit Trail</h3>
+            ${eventsHtml}
+          </section>
+        </div>
+      </div>
+    `;
+
+    bindDetailHandlers();
+  }
+
+  function syncDraftInputsFromDom() {
+    if (!activeDoc || activeDoc.status !== 'draft') return;
+    const titleEl = document.getElementById('doc-title-in');
+    const taskEl = document.getElementById('doc-task-in');
+    const mdEl = document.getElementById('doc-md-ta');
+    if (titleEl) activeDoc.title = titleEl.value;
+    if (taskEl) activeDoc.source_task_key = taskEl.value;
+    if (mdEl) activeDoc.content_md = mdEl.value;
+    document.querySelectorAll('[data-signer-idx]').forEach((el) => {
+      const idx = Number(el.dataset.signerIdx);
+      if (!draftSigners[idx]) return;
+      el.querySelectorAll('[data-sf]').forEach((inp) => {
+        draftSigners[idx][inp.dataset.sf] = inp.value;
+      });
+    });
+  }
+
+  async function saveDraft(quiet = false) {
+    syncDraftInputsFromDom();
+    const updated = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        title: activeDoc.title,
+        source_task_key: activeDoc.source_task_key,
+        content_md: activeDoc.content_md,
+        signers: draftSigners,
+      }),
+    });
+    activeDoc = updated;
+    draftSigners = (updated.signers || []).map((s) => ({
+      signer_key: s.signer_key,
+      name: s.name,
+      email: s.email,
+      role_label: s.role_label || '',
+    }));
+    if (!quiet) toast('Draft saved');
+    renderDetail();
+  }
+
+  function insertAtCursor(text) {
+    syncDraftInputsFromDom();
+    if (showPreview) {
+      showPreview = false;
+      activeDoc.content_md = `${activeDoc.content_md || ''}\n${text}`;
+      renderDetail();
+      return;
+    }
+    const ta = document.getElementById('doc-md-ta');
+    if (!ta) return;
+    const start = ta.selectionStart ?? ta.value.length;
+    const end = ta.selectionEnd ?? ta.value.length;
+    ta.value = `${ta.value.slice(0, start)}${text}${ta.value.slice(end)}`;
+    activeDoc.content_md = ta.value;
+    ta.focus();
+    ta.selectionStart = ta.selectionEnd = start + text.length;
+  }
+
+  function bindDetailHandlers() {
+    document.getElementById('doc-back-btn')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      recentSigningLinks = [];
+      navigate(BASE_PATH);
+    });
+
+    document.getElementById('toggle-preview-btn')?.addEventListener('click', () => {
+      syncDraftInputsFromDom();
+      showPreview = !showPreview;
+      renderDetail();
+    });
+
+    document.getElementById('doc-save-btn')?.addEventListener('click', async () => {
+      try {
+        await saveDraft(false);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+
+    document.getElementById('add-signer-btn')?.addEventListener('click', () => {
+      syncDraftInputsFromDom();
+      draftSigners.push({
+        signer_key: `signer-${draftSigners.length + 1}`,
+        name: '',
+        email: '',
+        role_label: '',
+      });
+      renderDetail();
+    });
+
+    document.getElementById('doc-send-btn')?.addEventListener('click', async () => {
+      try {
+        await saveDraft(true);
+        if (!confirm('Lock this document and send signing links to all listed signers?')) return;
+        const res = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/send`, { method: 'POST' });
+        activeDoc = res.document;
+        recentSigningLinks = res.signing_links || [];
+        toast(res.smtp_configured ? `Sent! Emailed ${res.emailed} signer(s).` : 'Document locked! Copy signing links above.');
+        renderDetail();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+
+    document.getElementById('doc-void-btn')?.addEventListener('click', async () => {
+      const reason = prompt('Reason for voiding this document (optional):', '');
+      if (reason === null) return;
+      try {
+        activeDoc = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/void`, {
+          method: 'POST',
+          body: JSON.stringify({ reason }),
+        });
+        recentSigningLinks = [];
+        toast('Document voided');
+        renderDetail();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+
+    document.getElementById('doc-dup-btn')?.addEventListener('click', async () => {
+      try {
+        const copy = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/duplicate`, { method: 'POST' });
+        recentSigningLinks = [];
+        toast(`Duplicated as ${copy.doc_key}`);
+        navigate(`${BASE_PATH}/${encodeURIComponent(copy.doc_key)}`);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+
+    document.getElementById('doc-del-btn')?.addEventListener('click', async () => {
+      if (!confirm(`Permanently delete ${activeDoc.doc_key}?`)) return;
+      try {
+        await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}`, { method: 'DELETE' });
+        toast('Document deleted');
+        navigate(BASE_PATH);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+
+    document.getElementById('doc-email-pdf-btn')?.addEventListener('click', async () => {
+      const extra = prompt('Optional extra email addresses (comma-separated), or leave blank to email all signers:', '');
+      if (extra === null) return;
+      try {
+        const res = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/email-pdf`, {
+          method: 'POST',
+          body: JSON.stringify({ extra_emails: extra }),
+        });
+        toast(`Emailed signed PDF to ${res.sent} recipient(s)`);
+        await reloadDoc();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+
+    document.getElementById('doc-save-wiki-btn')?.addEventListener('click', () => {
+      document.getElementById('sw-label').value = `${activeDoc.title} (Signed).pdf`;
+      swModal.classList.remove('hidden');
+    });
+
+    detailView.onclick = async (e) => {
+      const copyBtn = e.target.closest('[data-copy-link]');
+      if (copyBtn) {
+        await navigator.clipboard?.writeText(copyBtn.dataset.copyLink).catch(() => {});
+        toast('Signing link copied');
+        return;
+      }
+
+      const remBtn = e.target.closest('[data-remove-signer]');
+      if (remBtn) {
+        syncDraftInputsFromDom();
+        draftSigners.splice(Number(remBtn.dataset.removeSigner), 1);
+        renderDetail();
+        return;
+      }
+
+      const insSig = e.target.closest('[data-insert-sig]');
+      if (insSig) {
+        insertAtCursor(`{{signature:${insSig.dataset.insertSig}}}`);
+        return;
+      }
+
+      const insDate = e.target.closest('[data-insert-date]');
+      if (insDate) {
+        insertAtCursor(`{{date:${insDate.dataset.insertDate}}}`);
+        return;
+      }
+
+      const repBtn = e.target.closest('[data-replace-stub]');
+      if (repBtn) {
+        syncDraftInputsFromDom();
+        const stub = repBtn.dataset.replaceStub;
+        const val = document.getElementById(`stub-val-${repBtn.dataset.stubIdx}`)?.value || '';
+        if (!val.trim()) return toast('Enter a replacement value first', true);
+        activeDoc.content_md = String(activeDoc.content_md || '').split(stub).join(val.trim());
+        toast(`Replaced ${stub}`);
+        renderDetail();
+        return;
+      }
+
+      const resendBtn = e.target.closest('[data-resend-signer]');
+      if (resendBtn) {
+        const signerId = Number(resendBtn.dataset.resendSigner);
+        const signer = (activeDoc.signers || []).find((s) => s.id === signerId);
+        try {
+          const res = await api(
+            `${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/signers/${signerId}/resend`,
+            { method: 'POST' }
+          );
+          recentSigningLinks = [
+            { name: signer ? signer.name : 'Signer', email: signer?.email || '', url: res.signing_url },
+          ];
+          toast(res.emailed ? 'New signing link emailed!' : 'New signing link generated!');
+          await reloadDoc();
+        } catch (err) {
+          toast(err.message, true);
+        }
+      }
+    };
+  }
+
+  async function route() {
+    const key = currentKeyFromPath();
+    if (!key) {
+      activeDoc = null;
+      showPreview = false;
+      recentSigningLinks = [];
+      document.title = 'Documents & Signatures — Brivoson Admin';
+      detailView.classList.add('hidden');
+      listView.classList.remove('hidden');
+      await loadList();
+      return;
+    }
+
+    listView.classList.add('hidden');
+    detailView.classList.remove('hidden');
+    detailView.innerHTML = '<section class="card"><p class="muted" style="margin:0;">Loading document…</p></section>';
+    try {
+      activeDoc = await api(`${API_BASE}/${encodeURIComponent(key)}`);
+      draftSigners = (activeDoc.signers || []).map((s) => ({
+        signer_key: s.signer_key,
+        name: s.name,
+        email: s.email,
+        role_label: s.role_label || '',
+      }));
+      showPreview = false;
+      renderDetail();
+    } catch (err) {
+      detailView.innerHTML = `<div class="banner banner-err">${esc(err.message)}</div><a href="${BASE_PATH}" class="btn btn-sm">← All Documents</a>`;
+    }
+  }
+
+  await route();
+})();

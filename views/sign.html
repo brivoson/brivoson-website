@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sign Document — Brivoson Electronic Signatures</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Dancing+Script:wght@600&family=JetBrains+Mono:wght@500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/portal.css" />
+  <style>
+    .sign-wrap { max-width: 900px; margin: 0 auto; padding: 24px 18px 64px; }
+    .sign-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
+    .sign-doc-card { padding: 28px 32px; margin-bottom: 20px; }
+    @media (max-width: 640px) { .sign-doc-card { padding: 18px; } }
+    .sig-pill { display: inline-block; padding: 2px 8px; border-radius: 6px; font-family: 'JetBrains Mono', monospace; font-size: 0.8rem; background: rgba(37,99,235,0.12); color: #1d4ed8; border: 1px dashed rgba(37,99,235,0.45); }
+    .sig-pill.mine { background: rgba(217,119,6,0.16); color: #b45309; border-color: rgba(217,119,6,0.6); font-weight: 600; }
+    .sig-pill.signed { background: rgba(16,185,129,0.14); color: #047857; border-color: rgba(16,185,129,0.5); border-style: solid; }
+    .sign-tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .sign-tab { padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border); background: transparent; color: inherit; cursor: pointer; font-weight: 600; font-size: 0.86rem; }
+    .sign-tab.active { background: var(--accent, #2563eb); color: #fff; border-color: transparent; }
+    .sig-pad-wrap { border: 1.5px dashed var(--border); border-radius: 10px; background: #fff; position: relative; overflow: hidden; }
+    .sig-pad-canvas { display: block; width: 100%; height: 150px; touch-action: none; cursor: crosshair; }
+    .type-preview-canvas { display: block; width: 100%; height: 110px; background: #fff; border: 1px solid var(--border); border-radius: 10px; }
+    .signer-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .signer-chip { font-size: 0.8rem; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); }
+    .signer-chip.signed { background: rgba(16,185,129,0.14); border-color: rgba(16,185,129,0.4); color: #047857; }
+    .consent-box { display: flex; gap: 10px; align-items: flex-start; padding: 12px; border-radius: 10px; border: 1px solid var(--border); margin: 14px 0; font-size: 0.85rem; }
+    .consent-box input { margin-top: 3px; width: auto; }
+  </style>
+</head>
+<body>
+  <div class="sign-wrap">
+    <header class="sign-header">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <img src="/favicon.svg" alt="" width="28" height="28" />
+        <div>
+          <div style="font-weight:700;font-size:1rem;">Brivoson Electronic Signatures</div>
+          <div class="muted" style="font-size:0.78rem;" id="sign-sub">Secure ESIGN / UETA Document Signing</div>
+        </div>
+      </div>
+      <button type="button" class="btn btn-sm" data-theme-toggle data-theme-label="1"></button>
+    </header>
+
+    <div id="sign-root">
+      <section class="card"><p class="muted" style="margin:0;">Loading document…</p></section>
+    </div>
+  </div>
+
+  <script src="/vendor/marked.js"></script>
+  <script src="/vendor/purify.js"></script>
+  <script src="/sign.js"></script>
+</body>
+</html>

@@ -20,6 +20,8 @@
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>',
     tasks:
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>',
+    documents:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15l2 2 4-4"/></svg>',
     chat:
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
     dashboard:
@@ -69,6 +71,7 @@
           <div class="admin-nav-heading">Core</div>
           ${navLink('projects', '/portal/admin', 'Projects', ICONS.projects)}
           ${navLink('tasks', '/portal/admin/tasks', 'Tasks', ICONS.tasks)}
+          ${navLink('documents', '/portal/admin/documents', 'Documents', ICONS.documents)}
           ${navLink('chatbots', '/portal/admin/chatbots', 'Customer Chatbots', ICONS.chat)}
           ${navLink('users', '/portal/admin/users', 'Users & Invites', ICONS.users)}
           ${navLink('wiki', '/portal/admin/wiki', 'Internal Wiki', ICONS.wiki)}

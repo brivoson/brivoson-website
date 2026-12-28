@@ -21,6 +21,9 @@
   let mode = 'draw'; // 'draw' | 'type'
   let hasDrawn = false;
   let selectedFont = '"Dancing Script", Georgia, serif';
+  const fieldValues = {};
+  const stampedSigIndexes = new Set();
+  let guideCursor = 0;
 
   async function load() {
     try {
@@ -28,15 +31,45 @@
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || `Unable to load document (${res.status})`);
       state = data;
+      Object.assign(fieldValues, data.signer?.field_values || {});
       render();
     } catch (err) {
       root.innerHTML = `<section class="card"><div class="banner banner-err" style="margin:0;">${esc(err.message)}</div></section>`;
     }
   }
 
-  function renderMarkdown(md, signers, myKey) {
+  function viewerPdfUrl(pdfUrl, title, docKey) {
+    const fname = `${(title || docKey || 'document').replace(/[^a-zA-Z0-9._ -]+/g, '').trim() || docKey}.pdf`;
+    return `/view?src=${encodeURIComponent(pdfUrl)}&name=${encodeURIComponent(fname)}`;
+  }
+
+  function renderMarkdown(md, signers, myKey, canEdit) {
     const byKey = new Map(signers.map((s) => [String(s.signer_key || '').toLowerCase(), s]));
-    const replaced = String(md || '').replace(
+    const myKeyLower = String(myKey || '').toLowerCase();
+    let mySigIdx = 0;
+
+    let replaced = String(md || '').replace(/<!--\s*contract-signers\s*:[\s\S]*?-->\s*/gi, '');
+
+    // Replace {{field:key:Label}} hooks
+    replaced = replaced.replace(
+      /\{\{\s*field\s*:\s*([a-z0-9_-]+)\s*:\s*([^}]+?)\s*\}\}/gi,
+      (_full, rawKey, rawLabel) => {
+        const key = rawKey.toLowerCase();
+        const label = rawLabel.trim();
+        const s = byKey.get(key);
+        const existingVal = s?.field_values?.[label] || (key === myKeyLower ? fieldValues[label] : '') || '';
+        if (key === myKeyLower && canEdit) {
+          return `<input type="text" class="sig-field-input${existingVal ? ' filled' : ''}" data-guide-step="field" data-field-label="${esc(label)}" placeholder="${esc(label)}" value="${esc(existingVal)}" aria-label="${esc(label)}" />`;
+        }
+        if (existingVal) {
+          return `<strong>${esc(existingVal)}</strong>`;
+        }
+        return `<span class="sig-field-other">[${esc(label)} — ${esc(s ? s.name : rawKey)}]</span>`;
+      }
+    );
+
+    // Replace {{signature:key}} and {{date:key}} hooks
+    replaced = replaced.replace(
       /\{\{\s*(signature|sig|date)\s*:\s*([a-z0-9_-]+)\s*\}\}/gi,
       (_full, kind, rawKey) => {
         const key = rawKey.toLowerCase();
@@ -44,19 +77,27 @@
         const label = s ? s.name : rawKey;
         if (kind.toLowerCase() === 'date') {
           if (s && s.status === 'signed' && s.signed_at) return `\`${String(s.signed_at).slice(0, 10)}\``;
+          if (key === myKeyLower && canEdit) return `\`${new Date().toISOString().slice(0, 10)}\``;
           return `\`[Date: ${label}]\``;
         }
         if (s && s.status === 'signed') {
           return `<span class="sig-pill signed">✓ Signed: ${esc(s.signed_name || s.name)}</span>`;
         }
-        const isMine = key === String(myKey || '').toLowerCase();
-        return `<span class="sig-pill${isMine ? ' mine' : ''}">${isMine ? '✍ Your Signature Here' : `Pending: ${esc(label)}`}</span>`;
+        const isMine = key === myKeyLower;
+        if (isMine && canEdit) {
+          const idx = mySigIdx++;
+          const isStamped = stampedSigIndexes.has(idx);
+          return `<button type="button" class="sig-pill ${isStamped ? 'signed' : 'mine'}" data-guide-step="sig" data-sig-slot="${idx}">${isStamped ? '✓ Ready to Sign' : `✍ Click to Sign (#${idx + 1})`}</button>`;
+        }
+        return `<span class="sig-pill">Pending: ${esc(label)}</span>`;
       }
     );
+
     if (window.marked && window.DOMPurify) {
       const html = window.marked.parse(replaced, { breaks: true, gfm: true });
       const clean = window.DOMPurify.sanitize(html, {
-        ADD_ATTR: ['class'],
+        ADD_TAGS: ['input', 'button'],
+        ADD_ATTR: ['class', 'type', 'placeholder', 'value', 'aria-label', 'data-guide-step', 'data-field-label', 'data-sig-slot'],
         FORBID_ATTR: ['style'],
         FORBID_TAGS: ['style', 'form'],
       });
@@ -65,19 +106,73 @@
     return `<pre>${esc(replaced)}</pre>`;
   }
 
+  function updateGuideBar() {
+    const bar = document.getElementById('sign-guide-bar');
+    const statusEl = document.getElementById('guide-status');
+    const nextBtn = document.getElementById('guide-next-btn');
+    if (!bar || !statusEl || !nextBtn) return;
+
+    const steps = Array.from(document.querySelectorAll('[data-guide-step]'));
+    const incomplete = steps.filter((el) => {
+      if (el.dataset.guideStep === 'field') return !String(el.value || '').trim();
+      if (el.dataset.guideStep === 'sig') return !stampedSigIndexes.has(Number(el.dataset.sigSlot));
+      return false;
+    });
+
+    const total = steps.length;
+    const done = total - incomplete.length;
+
+    if (total === 0) {
+      statusEl.innerHTML = 'Review the document below, then apply your signature at the bottom.';
+      nextBtn.textContent = 'Jump to Signature ↓';
+      bar.classList.remove('ready');
+    } else if (incomplete.length > 0) {
+      statusEl.innerHTML = `<strong>${done} of ${total}</strong> required field${total === 1 ? '' : 's'} completed`;
+      nextBtn.textContent = `Next Required Field (${done + 1} of ${total}) →`;
+      bar.classList.remove('ready');
+    } else {
+      statusEl.innerHTML = `<strong>All ${total} field${total === 1 ? '' : 's'} completed!</strong> Ready to finalize your signature below.`;
+      nextBtn.textContent = 'Finish & Submit ↓';
+      bar.classList.add('ready');
+    }
+  }
+
+  function focusElementWithPulse(el) {
+    if (!el) return;
+    document.querySelectorAll('.sig-target-pulse').forEach((n) => n.classList.remove('sig-target-pulse'));
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.add('sig-target-pulse');
+    if (el.tagName === 'INPUT') el.focus();
+    setTimeout(() => el.classList.remove('sig-target-pulse'), 1800);
+  }
+
   function render() {
     const { document: doc, signer, signers } = state;
     document.title = `Sign: ${doc.title} — Brivoson`;
     const sub = document.getElementById('sign-sub');
     if (sub) sub.textContent = `${doc.doc_key} · SHA-256 ${(doc.content_sha256 || '').slice(0, 12)}…`;
 
-    const pdfUrl = `/api/sign/${encodeURIComponent(token)}/pdf`;
+    const canEdit = signer.status !== 'signed' && signer.status !== 'declined' && doc.status === 'pending';
+    const pdfApiUrl = `/api/sign/${encodeURIComponent(token)}/pdf`;
+    const pdfViewUrl = viewerPdfUrl(pdfApiUrl, doc.title, doc.doc_key);
+    const taskHref = doc.source_task_key ? `/portal/admin/tasks/${encodeURIComponent(doc.source_task_key)}` : '';
+
     const chipsHtml = signers
       .map(
         (s) =>
           `<span class="signer-chip${s.status === 'signed' ? ' signed' : ''}">${s.status === 'signed' ? '✓ ' : '○ '}${esc(s.name)} (${esc(s.status)})</span>`
       )
       .join('');
+
+    const guideBarHtml = canEdit
+      ? `<div id="sign-guide-bar" class="guide-bar">
+          <div id="guide-status" style="font-size:0.88rem;">Loading required fields…</div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            ${taskHref ? `<a class="btn btn-sm" href="${esc(taskHref)}">← Task ${esc(doc.source_task_key)}</a>` : ''}
+            <button type="button" class="btn btn-sm btn-primary" id="guide-next-btn">Next Required Field →</button>
+          </div>
+        </div>`
+      : '';
 
     let actionPanel = '';
     if (signer.status === 'signed' || doc.status === 'completed') {
@@ -86,13 +181,13 @@
           <div class="banner banner-ok" style="margin:0 0 14px;">
             ${
               doc.status === 'completed'
-                ? `<strong>All parties have signed!</strong> This document is complete and locked.`
-                : `<strong>Thank you, ${esc(signer.signed_name || signer.name)}!</strong> Your signature was recorded on ${esc(signer.signed_at)} UTC. Waiting on remaining signer(s).`
+                ? `<strong>All parties have signed!</strong> This document is complete, locked, and attached as a PDF${doc.source_task_key ? ` to task <strong>${esc(doc.source_task_key)}</strong>` : ''}.`
+                : `<strong>Thank you, ${esc(signer.signed_name || signer.name)}!</strong> Your signature was recorded on ${esc(signer.signed_at)} UTC and the locked PDF has been attached${doc.source_task_key ? ` to task <strong>${esc(doc.source_task_key)}</strong>` : ''}. Waiting on remaining signer(s).`
             }
           </div>
           <div style="display:flex;gap:10px;flex-wrap:wrap;">
-            <a class="btn btn-primary" href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer">${doc.status === 'completed' ? 'View / Print Signed PDF' : 'Preview PDF'}</a>
-            <a class="btn" href="${esc(pdfUrl)}?download=1">Download PDF</a>
+            <a class="btn btn-primary" href="${esc(pdfViewUrl)}" target="_blank" rel="noopener noreferrer">${doc.status === 'completed' ? 'View Signed PDF' : 'View PDF'}</a>
+            ${taskHref ? `<a class="btn" href="${esc(taskHref)}">← Back to Task ${esc(doc.source_task_key)}</a>` : ''}
           </div>
         </section>`;
     } else if (signer.status === 'declined') {
@@ -150,15 +245,63 @@
         <h1 style="margin:0 0 8px;">${esc(doc.title)}</h1>
         <div class="signer-chips">${chipsHtml}</div>
       </div>
-      <article class="card sign-doc-card">
-        ${renderMarkdown(doc.content_md, signers, signer.signer_key)}
+      ${guideBarHtml}
+      <article class="card sign-doc-card" id="sign-doc-article">
+        ${renderMarkdown(doc.content_md, signers, signer.signer_key, canEdit)}
       </article>
       ${actionPanel}
     `;
 
-    if (signer.status !== 'signed' && signer.status !== 'declined' && doc.status === 'pending') {
+    if (canEdit) {
+      initGuidedFields();
       initSignaturePad();
+      updateGuideBar();
     }
+  }
+
+  function initGuidedFields() {
+    const article = document.getElementById('sign-doc-article');
+    if (article) {
+      article.addEventListener('input', (e) => {
+        const inp = e.target.closest('input[data-field-label]');
+        if (!inp) return;
+        const label = inp.dataset.fieldLabel;
+        fieldValues[label] = inp.value;
+        inp.classList.toggle('filled', Boolean(inp.value.trim()));
+        updateGuideBar();
+      });
+
+      article.addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-sig-slot]');
+        if (!btn) return;
+        const slot = Number(btn.dataset.sigSlot);
+        stampedSigIndexes.add(slot);
+        btn.classList.remove('mine');
+        btn.classList.add('signed');
+        btn.textContent = `✓ Ready to Sign (#${slot + 1})`;
+        updateGuideBar();
+        // Auto-advance to the next incomplete field or signature block
+        const nextBtn = document.getElementById('guide-next-btn');
+        if (nextBtn) setTimeout(() => nextBtn.click(), 220);
+      });
+    }
+
+    document.getElementById('guide-next-btn')?.addEventListener('click', () => {
+      const steps = Array.from(document.querySelectorAll('[data-guide-step]'));
+      const incomplete = steps.filter((el) => {
+        if (el.dataset.guideStep === 'field') return !String(el.value || '').trim();
+        if (el.dataset.guideStep === 'sig') return !stampedSigIndexes.has(Number(el.dataset.sigSlot));
+        return false;
+      });
+      if (incomplete.length > 0) {
+        const target = incomplete[guideCursor % incomplete.length];
+        guideCursor++;
+        focusElementWithPulse(target);
+      } else {
+        const actionCard = document.getElementById('sign-action-card');
+        focusElementWithPulse(actionCard);
+      }
+    });
   }
 
   function initSignaturePad() {
@@ -173,7 +316,6 @@
       errBox.classList.toggle('hidden', !msg);
     }
 
-    // HiDPI setup for draw canvas
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const rect = drawCanvas.getBoundingClientRect();
     const w = Math.max(rect.width || 540, 300);
@@ -272,6 +414,15 @@
 
     document.getElementById('sig-submit-btn').addEventListener('click', async () => {
       showErr('');
+      // Validate any required inline fields for this signer
+      const emptyField = Array.from(document.querySelectorAll('input[data-field-label]')).find(
+        (el) => !String(el.value || '').trim()
+      );
+      if (emptyField) {
+        focusElementWithPulse(emptyField);
+        return showErr(`Please fill in "${emptyField.dataset.fieldLabel}" before submitting.`);
+      }
+
       const signedName = nameInput.value.trim();
       const consent = document.getElementById('sig-consent').checked;
       if (!signedName) return showErr('Please enter your full legal name.');
@@ -293,6 +444,7 @@
             signature_type: mode,
             signature_data_url: dataUrl,
             consent_accepted: true,
+            field_values: fieldValues,
           }),
         });
         const data = await res.json().catch(() => ({}));

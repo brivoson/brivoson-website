@@ -11,6 +11,7 @@ const {
   recordDocEvent,
   clientIp,
   sanitizePdfFilename,
+  syncDocumentPdfToTask,
   finalizeDocument,
   getDocumentPdfBuffer,
 } = require('../lib/documents');
@@ -94,6 +95,7 @@ function createSignPublicRouter({ cfg, mailer }) {
         status: doc.status,
         content_md: doc.content_md,
         content_sha256: doc.content_sha256,
+        source_task_key: doc.source_task_key || '',
         sent_at: doc.sent_at,
         completed_at: doc.completed_at,
       },
@@ -144,6 +146,16 @@ function createSignPublicRouter({ cfg, mailer }) {
     const ip = clientIp(req);
     const ua = req.get('user-agent') || '';
 
+    const cleanFieldValues = {};
+    if (body.field_values && typeof body.field_values === 'object' && !Array.isArray(body.field_values)) {
+      const entries = Object.entries(body.field_values).slice(0, 50);
+      for (const [k, v] of entries) {
+        const cleanK = String(k || '').trim().slice(0, 120);
+        if (!cleanK) continue;
+        cleanFieldValues[cleanK] = String(v ?? '').trim().slice(0, 500);
+      }
+    }
+
     db.prepare(
       `UPDATE document_signers
        SET status = 'signed',
@@ -154,9 +166,10 @@ function createSignPublicRouter({ cfg, mailer }) {
            signed_at = datetime('now'),
            signed_ip = ?,
            signed_ua = ?,
-           consent_accepted = 1
+           consent_accepted = 1,
+           field_values_json = ?
        WHERE id = ?`
-    ).run(sigType, pngName, sigHash, signedName, ip, ua.slice(0, 300), signer.id);
+    ).run(sigType, pngName, sigHash, signedName, ip, ua.slice(0, 300), JSON.stringify(cleanFieldValues), signer.id);
 
     recordDocEvent(doc.id, {
       signerId: signer.id,
@@ -164,7 +177,7 @@ function createSignPublicRouter({ cfg, mailer }) {
       actor: signedName,
       ip,
       userAgent: ua,
-      details: { signature_type: sigType, signature_sha256: sigHash },
+      details: { signature_type: sigType, signature_sha256: sigHash, field_values: cleanFieldValues },
     });
 
     const remaining = db
@@ -173,8 +186,11 @@ function createSignPublicRouter({ cfg, mailer }) {
 
     let finalDoc = db.prepare('SELECT * FROM documents WHERE id = ?').get(doc.id);
     if (remaining === 0) {
-      const finalized = await finalizeDocument(doc.id, { mailer, cfg });
+      const finalized = await finalizeDocument(doc.id, { mailer, cfg, actor: signedName });
       finalDoc = finalized.document;
+    } else {
+      await syncDocumentPdfToTask(doc.id, { actor: signedName });
+      finalDoc = db.prepare('SELECT * FROM documents WHERE id = ?').get(doc.id);
     }
 
     const freshSigner = db.prepare('SELECT * FROM document_signers WHERE id = ?').get(signer.id);
@@ -189,6 +205,8 @@ function createSignPublicRouter({ cfg, mailer }) {
         doc_key: finalDoc.doc_key,
         title: finalDoc.title,
         status: finalDoc.status,
+        source_task_key: finalDoc.source_task_key || '',
+        task_attachment_id: finalDoc.task_attachment_id || null,
         completed_at: finalDoc.completed_at,
       },
       signer: formatSigner(freshSigner, { includeEmail: true }),

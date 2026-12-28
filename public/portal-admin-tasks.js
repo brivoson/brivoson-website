@@ -50,6 +50,12 @@
   if (window.DOMPurify) {
     window.DOMPurify.addHook('afterSanitizeAttributes', (node) => {
       if (node.tagName === 'A') {
+        const href = node.getAttribute('href') || '';
+        const wikiFileMatch = href.match(/^(?:https?:\/\/[^/]+)?(\/api\/portal\/admin\/wiki\/files\/\d+)$/);
+        if (wikiFileMatch) {
+          const label = (node.textContent || 'file').trim();
+          node.setAttribute('href', `/view?src=${encodeURIComponent(wikiFileMatch[1])}&name=${encodeURIComponent(label)}`);
+        }
         node.setAttribute('target', '_blank');
         node.setAttribute('rel', 'noopener noreferrer');
       }
@@ -201,7 +207,6 @@
           <td><span class="pill prio-${esc(t.priority)}">${esc(t.priority)}</span></td>
           <td>${t.assignee ? `@${esc(t.assignee)}` : '<span class="muted">—</span>'}</td>
           <td style="text-align:right;white-space:nowrap;">
-            <a href="${href}" class="btn btn-sm" data-open-key="${esc(t.task_key)}">Open</a>
             <button type="button" class="btn btn-sm btn-danger" data-del-key="${esc(t.task_key)}">Delete</button>
           </td>
         </tr>`;
@@ -317,62 +322,32 @@
     }
   }
 
-  const PREVIEW_TEXT_EXTS = new Set(['md', 'txt', 'log', 'json', 'csv']);
-  const previewModal = document.getElementById('att-preview-modal');
-  const previewTitle = document.getElementById('att-preview-title');
-  const previewBody = document.getElementById('att-preview-body');
+  const VIEWABLE_EXTS = new Set(['pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'md', 'txt', 'log', 'json', 'csv', 'mp4', 'mov', 'webm']);
 
-  function closePreviewModal() {
-    previewModal?.classList.add('hidden');
-  }
-  document.getElementById('att-preview-close')?.addEventListener('click', closePreviewModal);
-  previewModal?.addEventListener('click', (e) => {
-    if (e.target === previewModal) closePreviewModal();
-  });
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && previewModal && !previewModal.classList.contains('hidden')) {
-      closePreviewModal();
+  function viewerUrlFor(src, name) {
+    const ext = (String(name || '').split('.').pop() || '').toLowerCase();
+    if (src.endsWith('/pdf') || VIEWABLE_EXTS.has(ext)) {
+      return `/view?src=${encodeURIComponent(src)}&name=${encodeURIComponent(name || 'file')}`;
     }
-  });
-
-  async function openAttachmentPreview(att) {
-    if (!previewModal || !previewTitle || !previewBody) return;
-    const ext = (att.original_name.split('.').pop() || '').toLowerCase();
-    previewTitle.textContent = att.original_name;
-    previewBody.innerHTML = '<p class="muted" style="margin:0;">Loading…</p>';
-    previewModal.classList.remove('hidden');
-    try {
-      const res = await fetch(att.url);
-      if (!res.ok) throw new Error(`Failed to load file (${res.status})`);
-      const text = await res.text();
-      if (ext === 'md') {
-        previewBody.innerHTML = renderMarkdown(text);
-      } else {
-        previewBody.innerHTML = `<pre style="margin:0;white-space:pre-wrap;word-break:break-word;font-size:0.86rem;">${esc(text)}</pre>`;
-      }
-    } catch (err) {
-      previewBody.innerHTML = `<div class="banner banner-err">${esc(err.message)}</div>`;
-    }
+    return `${src}?download=1`;
   }
 
   function renderFileRow(a) {
     const isImg = (a.mime_type || '').startsWith('image/');
     const ext = (a.original_name.split('.').pop() || 'file').toLowerCase();
-    const isTextPreview = PREVIEW_TEXT_EXTS.has(ext);
+    const openUrl = viewerUrlFor(a.url, a.original_name);
     const thumb = isImg
-      ? `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer"><img class="file-thumb" src="${esc(a.url)}" alt="" loading="lazy" /></a>`
+      ? `<a href="${esc(openUrl)}" target="_blank" rel="noopener noreferrer"><img class="file-thumb" src="${esc(a.url)}" alt="" loading="lazy" /></a>`
       : `<div class="file-ico">${esc(ext.slice(0, 4))}</div>`;
 
-    const nameLink = isTextPreview
-      ? `<a href="${esc(a.url)}" class="file-name" data-att-preview="${a.id}">${esc(a.original_name)}</a>`
-      : `<a href="${esc(a.url)}" target="_blank" rel="noopener noreferrer" class="file-name">${esc(a.original_name)}</a>`;
+    const nameLink = `<a href="${esc(openUrl)}" target="_blank" rel="noopener noreferrer" class="file-name">${esc(a.original_name)}</a>`;
 
     return `<div class="file-row" data-att-id="${a.id}">
       ${thumb}
       <div class="file-info">
         ${nameLink}
         <div class="muted" style="font-size:0.78rem;">
-          ${esc(formatBytes(a.size_bytes))} · ${esc(formatAgo(a.created_at))}${a.uploaded_by ? ` · @${esc(a.uploaded_by)}` : ''}
+          ${esc(formatBytes(a.size_bytes))} · ${esc(formatAgo(a.created_at))}${a.uploaded_by ? ` · @${esc(a.uploaded_by)}` : ''}${a.sha256 ? ` · <span class="mono" title="SHA-256: ${esc(a.sha256)}">sha256:${esc(a.sha256.slice(0, 8))}</span>` : ''}
         </div>
       </div>
       <div class="file-controls">
@@ -380,6 +355,43 @@
           ${a.client_visible ? '👁 Shared' : 'Private'}
         </button>
         <button type="button" class="btn btn-sm btn-danger" data-att-del="${a.id}" title="Delete attachment">🗑</button>
+      </div>
+    </div>`;
+  }
+
+  function renderContractRow(d) {
+    const signers = d.signers || [];
+    const signedCount = signers.filter((s) => s.status === 'signed').length;
+    const docHref = `/portal/admin/documents/${encodeURIComponent(d.doc_key)}`;
+    const pdfApi = `/api/portal/admin/documents/${encodeURIComponent(d.doc_key)}/pdf`;
+    const pdfView = viewerUrlFor(pdfApi, `${d.title || d.doc_key}.pdf`);
+    const signerPills = signers
+      .map(
+        (s) =>
+          `<span class="pill ${s.status === 'signed' ? 'pill-ok' : 'pill-muted'}">${s.status === 'signed' ? '✓' : '○'} ${esc(s.name)}</span>`
+      )
+      .join(' ');
+    const hashInfo = d.content_sha256
+      ? ` · <span class="mono" title="Locked SHA-256: ${esc(d.content_sha256)}">🔒 ${esc(d.content_sha256.slice(0, 10))}</span>`
+      : '';
+
+    return `<div class="file-row" data-doc-key="${esc(d.doc_key)}">
+      <div class="file-ico">DOC</div>
+      <div class="file-info">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <a href="${esc(docHref)}" class="file-name">${esc(d.title)}</a>
+          <span class="pill ${d.status === 'completed' ? 'pill-ok' : d.status === 'pending' ? 'pill-warn' : 'pill-muted'}">${esc(d.status)}</span>
+        </div>
+        <div class="muted" style="font-size:0.78rem;margin-top:2px;">
+          <span class="mono">${esc(d.doc_key)}</span> · ${signedCount}/${signers.length} signed${hashInfo}
+        </div>
+        ${signerPills ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;">${signerPills}</div>` : ''}
+      </div>
+      <div class="file-controls">
+        ${d.status === 'draft' ? `<a class="btn btn-sm" href="${esc(docHref)}">Edit Document</a>` : ''}
+        ${d.status === 'draft' || d.status === 'pending' ? `<button type="button" class="btn btn-sm btn-primary" data-sign-contract="${esc(d.doc_key)}">✍ Sign Contract</button>` : ''}
+        ${d.status === 'completed' ? `<a class="btn btn-sm btn-primary" href="${esc(pdfView)}" target="_blank" rel="noopener noreferrer">View Signed PDF</a>` : ''}
+        ${d.status === 'pending' ? `<a class="btn btn-sm" href="${esc(pdfView)}" target="_blank" rel="noopener noreferrer">View PDF</a>` : ''}
       </div>
     </div>`;
   }
@@ -518,6 +530,21 @@
                 : t.description && t.description.trim()
                   ? renderMarkdown(t.description)
                   : '<p class="muted" style="margin:0;">No description yet. Click Edit to add details.</p>'
+            }
+          </section>
+
+          <!-- Contracts / Signable Documents Card -->
+          <section class="card">
+            <div class="detail-between">
+              <h2 style="margin:0;font-size:1.1rem;">Contracts &amp; Documents (${(t.documents || []).length})</h2>
+              <div class="detail-row">
+                <button type="button" class="btn btn-sm" id="td-add-contract-btn">+ Add Contract</button>
+              </div>
+            </div>
+            ${
+              (t.documents || []).length
+                ? `<div class="file-list">${t.documents.map(renderContractRow).join('')}</div>`
+                : '<p class="muted" style="margin:10px 0 0;font-size:0.86rem;">Link an editable contract from the Internal Wiki or create a new signable document for this task.</p>'
             }
           </section>
 
@@ -754,6 +781,9 @@
       ta?.focus();
     });
 
+    // Add Contract modal
+    document.getElementById('td-add-contract-btn')?.addEventListener('click', () => openAddContractModal());
+
     // Top-level file upload
     const fileInput = document.getElementById('td-file-input');
     document.getElementById('td-add-file-btn')?.addEventListener('click', () => fileInput?.click());
@@ -859,12 +889,10 @@
         return;
       }
 
-      const attPreview = e.target.closest('[data-att-preview]');
-      if (attPreview) {
-        e.preventDefault();
-        const id = Number(attPreview.dataset.attPreview);
-        const att = (activeTask.attachments || []).find((a) => a.id === id);
-        if (att) openAttachmentPreview(att);
+      const signBtn = e.target.closest('[data-sign-contract]');
+      if (signBtn) {
+        const docKey = signBtn.dataset.signContract;
+        await startContractSigning(docKey);
         return;
       }
 
@@ -992,6 +1020,122 @@
 
     detailView.onchange = null;
   }
+
+  // ───────────────────────── Task Contract Modals ─────────────────────────
+
+  const contractModal = document.getElementById('task-contract-modal');
+  const contractWikiList = document.getElementById('tcm-wiki-list');
+  const signerPickModal = document.getElementById('signer-pick-modal');
+  const signerPickList = document.getElementById('spm-list');
+
+  document.getElementById('tcm-close')?.addEventListener('click', () => contractModal?.classList.add('hidden'));
+  document.getElementById('spm-close')?.addEventListener('click', () => signerPickModal?.classList.add('hidden'));
+
+  async function openAddContractModal() {
+    if (!activeTask || !contractModal || !contractWikiList) return;
+    contractWikiList.innerHTML = '<p class="muted" style="margin:0;">Loading Markdown files from Internal Wiki…</p>';
+    contractModal.classList.remove('hidden');
+    try {
+      const files = await api('/api/portal/admin/documents/wiki-sources');
+      if (!files.length) {
+        contractWikiList.innerHTML = '<p class="muted" style="margin:0;">No Markdown files found in the Internal Wiki.</p>';
+        return;
+      }
+      contractWikiList.innerHTML = files
+        .map(
+          (f) => `<div class="file-row">
+            <div class="file-ico">MD</div>
+            <div class="file-info">
+              <div class="file-name">${esc(f.label)}</div>
+              <div class="muted" style="font-size:0.78rem;">${esc(f.space_slug)}/${esc(f.page_slug)} · ${esc(formatBytes(f.size_bytes))}</div>
+            </div>
+            <button type="button" class="btn btn-sm btn-primary" data-import-wiki-contract="${f.id}">Attach &amp; Edit</button>
+          </div>`
+        )
+        .join('');
+    } catch (err) {
+      contractWikiList.innerHTML = `<div class="banner banner-err">${esc(err.message)}</div>`;
+    }
+  }
+
+  document.getElementById('tcm-blank-btn')?.addEventListener('click', async () => {
+    if (!activeTask) return;
+    const title = prompt('Contract title:', activeTask.title || 'New Contract');
+    if (!title || !title.trim()) return;
+    try {
+      const created = await api('/api/portal/admin/documents', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: title.trim(),
+          source_task_key: activeTask.task_key,
+          content_md: `# ${title.trim()}\n\n`,
+        }),
+      });
+      contractModal?.classList.add('hidden');
+      location.href = `/portal/admin/documents/${encodeURIComponent(created.doc_key)}`;
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  contractWikiList?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-import-wiki-contract]');
+    if (!btn || !activeTask) return;
+    btn.disabled = true;
+    try {
+      const created = await api('/api/portal/admin/documents', {
+        method: 'POST',
+        body: JSON.stringify({
+          source_wiki_file_id: Number(btn.dataset.importWikiContract),
+          source_task_key: activeTask.task_key,
+        }),
+      });
+      contractModal?.classList.add('hidden');
+      location.href = `/portal/admin/documents/${encodeURIComponent(created.doc_key)}`;
+    } catch (err) {
+      toast(err.message, true);
+      btn.disabled = false;
+    }
+  });
+
+  async function startContractSigning(docKey, signerId = null) {
+    try {
+      const doc = (activeTask?.documents || []).find((d) => d.doc_key === docKey);
+      if (doc && doc.status === 'draft' && !signerId) {
+        if (!confirm('Lock this contract for signature and open the signing page? Once locked, the contract text cannot be altered.')) {
+          return;
+        }
+      }
+      const res = await api(`/api/portal/admin/documents/${encodeURIComponent(docKey)}/start-signing`, {
+        method: 'POST',
+        body: JSON.stringify(signerId ? { signer_id: signerId } : {}),
+      });
+      if (res.signing_path) {
+        signerPickModal?.classList.add('hidden');
+        location.href = res.signing_path;
+        return;
+      }
+      if (res.needs_selection && Array.isArray(res.signers) && signerPickModal && signerPickList) {
+        signerPickList.innerHTML = res.signers
+          .map(
+            (s) => `<button type="button" class="btn" style="justify-content:space-between;display:flex;width:100%;" data-pick-signer-doc="${esc(docKey)}" data-pick-signer-id="${s.id}">
+              <span><strong>${esc(s.name)}</strong>${s.role_label ? ` (${esc(s.role_label)})` : ''}</span>
+              <span class="muted" style="font-size:0.8rem;">${esc(s.email)}</span>
+            </button>`
+          )
+          .join('');
+        signerPickModal.classList.remove('hidden');
+      }
+    } catch (err) {
+      toast(err.message, true);
+    }
+  }
+
+  signerPickList?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-pick-signer-id]');
+    if (!btn) return;
+    await startContractSigning(btn.dataset.pickSignerDoc, Number(btn.dataset.pickSignerId));
+  });
 
   // ───────────────────────── Router ─────────────────────────
 

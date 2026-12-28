@@ -17,7 +17,15 @@ const INLINE_SAFE_MIMES = new Set([
   'image/webp',
   'image/gif',
   'text/plain',
+  'text/markdown',
+  'text/csv',
+  'application/json',
+  'video/mp4',
+  'video/quicktime',
+  'video/webm',
 ]);
+const INLINE_SAFE_EXTS = new Set(['pdf', 'png', 'jpg', 'jpeg', 'webp', 'gif', 'txt', 'md', 'csv', 'log', 'json', 'mp4', 'mov', 'webm']);
+const TEXT_INLINE_EXTS = new Set(['md', 'txt', 'log', 'csv', 'json']);
 
 const upload = multer({
   storage: multer.diskStorage({
@@ -399,12 +407,18 @@ router.get('/files/:id', (req, res) => {
   }
 
   const forceDownload = req.query.download === '1' || req.query.download === 'true';
-  const disposition = !forceDownload && INLINE_SAFE_MIMES.has(file.mime_type) ? 'inline' : 'attachment';
+  const ext = path.extname(file.label || file.storage_name || '').slice(1).toLowerCase();
+  const canInline = INLINE_SAFE_MIMES.has(file.mime_type) || INLINE_SAFE_EXTS.has(ext);
+  const disposition = !forceDownload && canInline ? 'inline' : 'attachment';
   const safeName = sanitizeHeaderFilename(file.label);
+  const contentType =
+    disposition === 'inline' && (file.mime_type === 'text/markdown' || TEXT_INLINE_EXTS.has(ext))
+      ? 'text/plain; charset=utf-8'
+      : file.mime_type || 'application/octet-stream';
 
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'private, no-store');
-  res.setHeader('Content-Type', file.mime_type || 'application/octet-stream');
+  res.setHeader('Content-Type', contentType);
   res.setHeader(
     'Content-Disposition',
     `${disposition}; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`

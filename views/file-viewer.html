@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>File Viewer — Brivoson</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/portal.css" />
+  <style>
+    html, body { height: 100%; margin: 0; }
+    .viewer-shell { display: flex; flex-direction: column; min-height: 100vh; }
+    .viewer-topbar {
+      position: sticky; top: 0; z-index: 30;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+      padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--surface);
+    }
+    .viewer-title-wrap { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; }
+    .viewer-title { font-weight: 700; font-size: 0.98rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .viewer-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .viewer-main { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+    .viewer-doc-wrap { max-width: 920px; width: 100%; margin: 24px auto 56px; padding: 0 18px; }
+    .viewer-doc-card { padding: 28px 34px; }
+    @media (max-width: 640px) { .viewer-doc-card { padding: 18px; } }
+    .viewer-pdf-frame { width: 100%; flex: 1; min-height: calc(100vh - 60px); border: 0; background: #525659; }
+    .viewer-media-wrap { flex: 1; display: flex; align-items: center; justify-content: center; padding: 24px; }
+    .viewer-media-wrap img { max-width: 100%; max-height: calc(100vh - 110px); border-radius: 8px; border: 1px solid var(--border); box-shadow: 0 8px 24px rgba(0,0,0,0.12); }
+    .viewer-media-wrap video { max-width: 100%; max-height: calc(100vh - 110px); border-radius: 8px; }
+    .viewer-code { margin: 0; white-space: pre-wrap; word-break: break-word; font-family: 'JetBrains Mono', monospace; font-size: 0.85rem; line-height: 1.55; }
+    .sig-pill { display: inline-block; padding: 2px 8px; border-radius: 6px; font-family: 'JetBrains Mono', monospace; font-size: 0.8rem; background: rgba(37,99,235,0.12); color: #1d4ed8; border: 1px dashed rgba(37,99,235,0.45); }
+    .field-pill { display: inline-block; padding: 2px 8px; border-radius: 6px; font-family: 'JetBrains Mono', monospace; font-size: 0.8rem; background: rgba(217,119,6,0.12); color: #b45309; border: 1px dashed rgba(217,119,6,0.45); }
+    @media print { .viewer-topbar { display: none !important; } .viewer-doc-card { border: 0; box-shadow: none; padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="viewer-shell">
+    <header class="viewer-topbar">
+      <div class="viewer-title-wrap">
+        <img src="/favicon.svg" alt="" width="24" height="24" />
+        <span id="viewer-title" class="viewer-title">Loading file…</span>
+        <span id="viewer-badge" class="badge badge-admin hidden"></span>
+      </div>
+      <div class="viewer-actions">
+        <button type="button" id="viewer-print-btn" class="btn btn-sm hidden">Print</button>
+        <a id="viewer-download-btn" class="btn btn-sm btn-primary hidden" href="#" download>Download</a>
+        <button type="button" class="btn btn-sm" data-theme-toggle data-theme-label="1"></button>
+      </div>
+    </header>
+    <main id="viewer-main" class="viewer-main">
+      <div class="viewer-doc-wrap">
+        <section class="card"><p class="muted" style="margin:0;">Loading file…</p></section>
+      </div>
+    </main>
+  </div>
+
+  <script src="/vendor/marked.js"></script>
+  <script src="/vendor/purify.js"></script>
+  <script src="/file-viewer.js"></script>
+</body>
+</html>

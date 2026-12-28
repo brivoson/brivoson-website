@@ -59,6 +59,18 @@ function setFilesStatus(msg) {
   }
 }
 
+const VIEWABLE_EXTS = new Set(['pdf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'md', 'txt', 'log', 'json', 'csv', 'mp4', 'mov', 'webm']);
+
+function viewerHrefForFile(href, label) {
+  const cleanHref = String(href || '').trim();
+  if (!cleanHref.startsWith('/api/portal/admin/wiki/files/')) return cleanHref;
+  const ext = (String(label || '').split('.').pop() || '').toLowerCase();
+  if (VIEWABLE_EXTS.has(ext)) {
+    return `/view?src=${encodeURIComponent(cleanHref)}&name=${encodeURIComponent(label || 'file')}`;
+  }
+  return `${cleanHref}?download=1`;
+}
+
 function renderFilesList() {
   const listEl = $('#page-files-list');
   if (listEl) {
@@ -74,22 +86,17 @@ function renderFilesList() {
           const meta = isUpload
             ? `${esc(formatBytes(f.size_bytes))} · Uploaded ${esc(f.created_at)} by ${esc(f.uploaded_by)}`
             : `${esc(linkHost(f.href))} · Added ${esc(f.created_at)} by ${esc(f.uploaded_by)}`;
-          const downloadBtn = isUpload
-            ? `<a class="btn btn-sm" href="${esc(f.href)}?download=1">Download</a>`
-            : '';
+          const openHref = isUpload ? viewerHrefForFile(f.href, f.label) : f.href;
           return `
             <div class="wiki-file-row" data-file-id="${f.id}">
               <div class="wiki-file-info">
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
                   ${badge}
-                  <a href="${esc(f.href)}" target="_blank" rel="noopener noreferrer" class="wiki-file-name">${esc(f.label)}</a>
+                  <a href="${esc(openHref)}" target="_blank" rel="noopener noreferrer" class="wiki-file-name">${esc(f.label)}</a>
                 </div>
                 <div class="muted" style="font-size:0.78rem;margin-top:2px;">${meta}</div>
               </div>
               <div class="wiki-file-actions">
-                <a class="btn btn-sm" href="${esc(f.href)}" target="_blank" rel="noopener noreferrer">Open</a>
-                ${downloadBtn}
-                <button type="button" class="btn btn-sm" data-copy-md="${f.id}">Copy MD</button>
                 <button type="button" class="btn btn-sm btn-danger" data-delete-file="${f.id}">Delete</button>
               </div>
             </div>`;
@@ -164,9 +171,12 @@ function renderMarkdown(md) {
 
     let s = esc(line);
     s = s.replace(/`([^`]+)`/g, (_m, code) => stash(`<code>${code}</code>`));
-    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)/g, (_m, label, href) =>
-      stash(`<a href="${href}" target="_blank" rel="noopener noreferrer">${label}</a>`)
-    );
+    s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)/g, (_m, label, href) => {
+      const targetHref = href.startsWith('/api/portal/admin/wiki/files/')
+        ? `/view?src=${encodeURIComponent(href)}&name=${encodeURIComponent(label)}`
+        : href;
+      return stash(`<a href="${targetHref}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+    });
     s = s.replace(/(https?:\/\/[^\s<)]+)/g, (_m, url) => {
       const clean = url.replace(/[.,;:!?]+$/, '');
       const trail = url.slice(clean.length);
@@ -685,22 +695,6 @@ $('#ed-add-link-save-btn').addEventListener('click', async () => {
 });
 
 $('#page-files-list').addEventListener('click', async (e) => {
-  const copyBtn = e.target.closest('[data-copy-md]');
-  if (copyBtn) {
-    const f = currentPageFiles.find((item) => String(item.id) === copyBtn.dataset.copyMd);
-    if (!f) return;
-    const md = markdownLinkForFile(f);
-    try {
-      await navigator.clipboard.writeText(md);
-      const orig = copyBtn.textContent;
-      copyBtn.textContent = 'Copied!';
-      setTimeout(() => (copyBtn.textContent = orig), 1400);
-    } catch {
-      prompt('Copy Markdown link:', md);
-    }
-    return;
-  }
-
   const delBtn = e.target.closest('[data-delete-file]');
   if (delBtn) {
     const f = currentPageFiles.find((item) => String(item.id) === delBtn.dataset.deleteFile);

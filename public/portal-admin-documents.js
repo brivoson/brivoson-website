@@ -82,7 +82,19 @@
 
   function renderMarkdownWithSigPills(md, signers = []) {
     const byKey = new Map(signers.map((s) => [String(s.signer_key || '').toLowerCase(), s]));
-    const replaced = String(md || '').replace(
+    const stripped = String(md || '').replace(/<!--\s*contract-signers\s*:[\s\S]*?-->\s*/gi, '');
+    const withFields = stripped.replace(
+      /\{\{\s*field\s*:\s*([a-z0-9_-]+)\s*:\s*([^}]+?)\s*\}\}/gi,
+      (_full, rawKey, rawLabel) => {
+        const key = rawKey.toLowerCase();
+        const label = rawLabel.trim();
+        const s = byKey.get(key);
+        const val = s?.field_values?.[label];
+        if (val) return `**${esc(val)}**`;
+        return `<span class="sig-pill">[${esc(label)} — ${esc(s ? s.name : rawKey)}]</span>`;
+      }
+    );
+    const replaced = withFields.replace(
       /\{\{\s*(signature|sig|date)\s*:\s*([a-z0-9_-]+)\s*\}\}/gi,
       (_full, kind, rawKey) => {
         const key = rawKey.toLowerCase();
@@ -286,7 +298,11 @@
     const isDraft = activeDoc.status === 'draft';
     const isPending = activeDoc.status === 'pending';
     const isCompleted = activeDoc.status === 'completed';
-    const pdfUrl = `${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/pdf`;
+    const pdfApiUrl = `${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/pdf`;
+    const pdfViewUrl = `/view?src=${encodeURIComponent(pdfApiUrl)}&name=${encodeURIComponent(`${activeDoc.title || activeDoc.doc_key}.pdf`)}`;
+    const taskHref = activeDoc.source_task_key
+      ? `/portal/admin/tasks/${encodeURIComponent(activeDoc.source_task_key)}`
+      : '';
     document.title = `${activeDoc.doc_key} — ${activeDoc.title}`;
 
     const stubs = isDraft ? detectBracketStubs(activeDoc.content_md) : [];
@@ -319,8 +335,9 @@
               </div>
               <div class="btn-group" style="margin-top:8px;justify-content:space-between;">
                 <div class="btn-group">
-                  <button type="button" class="btn btn-sm" data-insert-sig="${esc(s.signer_key || `signer-${idx + 1}`)}">+ Signature Tag</button>
-                  <button type="button" class="btn btn-sm" data-insert-date="${esc(s.signer_key || `signer-${idx + 1}`)}">+ Date Tag</button>
+                  <button type="button" class="btn btn-sm" data-insert-sig="${esc(s.signer_key || `signer-${idx + 1}`)}">+ Signature</button>
+                  <button type="button" class="btn btn-sm" data-insert-date="${esc(s.signer_key || `signer-${idx + 1}`)}">+ Date</button>
+                  <button type="button" class="btn btn-sm" data-insert-field="${esc(s.signer_key || `signer-${idx + 1}`)}">+ Field</button>
                 </div>
                 <button type="button" class="btn btn-sm btn-danger" data-remove-signer="${idx}">Remove</button>
               </div>
@@ -375,16 +392,17 @@
       <div class="toolbar-row">
         <div class="btn-group">
           <a href="${BASE_PATH}" id="doc-back-btn" class="btn btn-sm">← All Documents</a>
+          ${taskHref ? `<a href="${esc(taskHref)}" class="btn btn-sm">← Task ${esc(activeDoc.source_task_key)}</a>` : ''}
           <span class="mono" style="font-weight:700;">${esc(activeDoc.doc_key)}</span>
           <span class="doc-status doc-status-${esc(activeDoc.status)}">${esc(activeDoc.status)}</span>
         </div>
         <div class="btn-group">
           ${isDraft ? '<button type="button" class="btn btn-sm" id="doc-save-btn">Save Draft</button>' : ''}
-          <a class="btn btn-sm" href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer">${isCompleted ? 'Open / Print PDF' : 'Preview PDF'}</a>
-          ${isCompleted ? `<a class="btn btn-sm btn-primary" href="${esc(pdfUrl)}?download=1">Download PDF</a>` : ''}
+          <a class="btn btn-sm${isCompleted ? ' btn-primary' : ''}" href="${esc(pdfViewUrl)}" target="_blank" rel="noopener noreferrer">${isCompleted ? 'View Signed PDF' : 'Preview PDF'}</a>
           ${isCompleted ? '<button type="button" class="btn btn-sm" id="doc-email-pdf-btn">Email PDF</button>' : ''}
           ${isCompleted ? '<button type="button" class="btn btn-sm" id="doc-save-wiki-btn">Save to Wiki</button>' : ''}
-          ${isDraft ? '<button type="button" class="btn btn-sm btn-primary" id="doc-send-btn">Send for Signature</button>' : ''}
+          ${isDraft || isPending ? '<button type="button" class="btn btn-sm btn-primary" id="doc-sign-now-btn">✍ Sign Contract</button>' : ''}
+          ${isDraft ? '<button type="button" class="btn btn-sm" id="doc-send-btn">Send Links</button>' : ''}
           ${!isDraft ? '<button type="button" class="btn btn-sm" id="doc-dup-btn">Duplicate to Draft</button>' : ''}
           ${isPending ? '<button type="button" class="btn btn-sm btn-danger" id="doc-void-btn">Void</button>' : ''}
           ${isDraft || activeDoc.status === 'voided' ? '<button type="button" class="btn btn-sm btn-danger" id="doc-del-btn">Delete</button>' : ''}
@@ -534,6 +552,38 @@
       renderDetail();
     });
 
+    document.getElementById('doc-sign-now-btn')?.addEventListener('click', async () => {
+      try {
+        if (activeDoc.status === 'draft') {
+          await saveDraft(true);
+          const stubs = detectBracketStubs(activeDoc.content_md);
+          const msg = stubs.length
+            ? `There are ${stubs.length} unfilled bracketed stub(s). Locking the contract for signature prevents further edits. Continue to sign?`
+            : 'Lock this contract and open your signing page now?';
+          if (!confirm(msg)) return;
+        }
+        const res = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/start-signing`, {
+          method: 'POST',
+          body: JSON.stringify({}),
+        });
+        if (res.signing_path) {
+          location.href = res.signing_path;
+        } else if (res.needs_selection && Array.isArray(res.signers)) {
+          const choices = res.signers.map((s, i) => `${i + 1}. ${s.name} (${s.email})`).join('\n');
+          const pick = prompt(`Choose signer number to sign as:\n${choices}`, '1');
+          const chosen = res.signers[Number(pick) - 1];
+          if (!chosen) return;
+          const res2 = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/start-signing`, {
+            method: 'POST',
+            body: JSON.stringify({ signer_id: chosen.id }),
+          });
+          if (res2.signing_path) location.href = res2.signing_path;
+        }
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+
     document.getElementById('doc-send-btn')?.addEventListener('click', async () => {
       try {
         await saveDraft(true);
@@ -631,6 +681,15 @@
       const insDate = e.target.closest('[data-insert-date]');
       if (insDate) {
         insertAtCursor(`{{date:${insDate.dataset.insertDate}}}`);
+        return;
+      }
+
+      const insField = e.target.closest('[data-insert-field]');
+      if (insField) {
+        const label = prompt('Field label (e.g. Notice Address, Middle Name):', '');
+        if (label && label.trim()) {
+          insertAtCursor(`{{field:${insField.dataset.insertField}:${label.trim()}}}`);
+        }
         return;
       }
 

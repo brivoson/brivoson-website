@@ -4,7 +4,7 @@ const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
-const { db, WIKI_FILES_DIR } = require('../lib/db');
+const { db, WIKI_FILES_DIR, DOCUMENTS_DIR } = require('../lib/db');
 const { requireAuth, requirePermission } = require('../lib/auth');
 const { logAudit } = require('../lib/tokens');
 const {
@@ -13,6 +13,7 @@ const {
   normalizeSignerKey,
   nextDocKey,
   findDocumentByIdOrKey,
+  formatSigner,
   recordDocEvent,
   loadDocumentDetail,
   publicBaseUrl,
@@ -20,6 +21,7 @@ const {
   sanitizePdfFilename,
   sendSignerInviteEmail,
   emailExecutedPdf,
+  parseContractSignersFromMd,
   getDocumentPdfBuffer,
   removeDocumentFiles,
 } = require('../lib/documents');
@@ -134,7 +136,10 @@ function createAdminDocumentsRouter({ cfg, mailer }) {
 
     if (!title) return res.status(400).json({ error: 'Document title is required.' });
 
-    const signers = sanitizeSignersInput(body.signers);
+    let signers = sanitizeSignersInput(body.signers);
+    if (signers.length === 0 && contentMd) {
+      signers = parseContractSignersFromMd(contentMd);
+    }
     for (const s of signers) {
       if (!s.name) return res.status(400).json({ error: 'Each signer must have a name.' });
       if (s.email && !EMAIL_RE.test(s.email)) {
@@ -332,6 +337,159 @@ function createAdminDocumentsRouter({ cfg, mailer }) {
       signing_links: signingLinks,
       emailed,
       smtp_configured: Boolean(mailer),
+    });
+  });
+
+  // POST /api/portal/admin/documents/:id/start-signing — lock if draft and return a direct signing URL for the active user/signer
+  router.post('/:id/start-signing', async (req, res) => {
+    const doc = findDocumentByIdOrKey(req.params.id);
+    if (!doc) return res.status(404).json({ error: 'Document not found.' });
+    if (doc.status === 'voided') return res.status(409).json({ error: 'This document has been voided.' });
+    if (doc.status === 'completed') return res.status(409).json({ error: 'This document is already completed.' });
+
+    const signers = db
+      .prepare('SELECT * FROM document_signers WHERE document_id = ? ORDER BY sign_order ASC, id ASC')
+      .all(doc.id);
+    if (signers.length === 0) {
+      return res.status(400).json({ error: 'Add at least one signer before signing.' });
+    }
+
+    const base = publicBaseUrl(req);
+    const body = req.body || {};
+    const generatedTokens = new Map();
+
+    // If still draft, lock the document and generate signing tokens for all signers.
+    if (doc.status === 'draft') {
+      if (!String(doc.content_md || '').trim()) {
+        return res.status(400).json({ error: 'Document content cannot be empty before signing.' });
+      }
+      for (const s of signers) {
+        if (!s.name || !EMAIL_RE.test(s.email || '')) {
+          return res.status(400).json({ error: `Signer "${s.name || s.signer_key}" requires a valid email address.` });
+        }
+      }
+
+      const contentHash = sha256Hex(doc.content_md);
+      const tx = db.transaction(() => {
+        db.prepare(
+          `UPDATE documents
+           SET status = 'pending', content_sha256 = ?, sent_at = datetime('now'), updated_at = datetime('now')
+           WHERE id = ?`
+        ).run(contentHash, doc.id);
+
+        const updSigner = db.prepare(
+          `UPDATE document_signers
+           SET token_hash = ?, status = 'pending', emailed_at = datetime('now')
+           WHERE id = ?`
+        );
+        for (const s of signers) {
+          const rawToken = generateSigningToken();
+          updSigner.run(sha256Hex(rawToken), s.id);
+          generatedTokens.set(s.id, rawToken);
+        }
+      });
+      tx();
+
+      recordDocEvent(doc.id, {
+        eventType: 'sent',
+        actor: req.user.username,
+        ip: clientIp(req),
+        userAgent: req.get('user-agent') || '',
+        details: { signer_count: signers.length, content_sha256: contentHash, via: 'start_signing' },
+      });
+      logAudit(req, { action: 'document.send', targetType: 'document', targetId: doc.doc_key });
+    }
+
+    const freshSigners = db
+      .prepare('SELECT * FROM document_signers WHERE document_id = ? ORDER BY sign_order ASC, id ASC')
+      .all(doc.id);
+
+    let targetSigner = null;
+    if (body.signer_id) {
+      targetSigner = freshSigners.find((s) => s.id === Number(body.signer_id)) || null;
+    } else if (body.signer_key) {
+      const k = String(body.signer_key).trim().toLowerCase();
+      targetSigner = freshSigners.find((s) => String(s.signer_key).toLowerCase() === k) || null;
+    } else {
+      const uEmail = String(req.user.email || '').trim().toLowerCase();
+      const uName = String(req.user.username || '').trim().toLowerCase();
+      targetSigner =
+        freshSigners.find((s) => uEmail && String(s.email || '').toLowerCase() === uEmail) ||
+        freshSigners.find((s) => uName && String(s.signer_key || '').toLowerCase() === uName) ||
+        null;
+    }
+
+    if (!targetSigner) {
+      const unsigned = freshSigners.filter((s) => s.status !== 'signed');
+      if (unsigned.length === 0) {
+        return res.status(409).json({ error: 'All signers have already signed this document.' });
+      }
+      if (unsigned.length === 1) {
+        targetSigner = unsigned[0];
+      } else {
+        return res.json({
+          needs_selection: true,
+          document: loadDocumentDetail(doc.id),
+          signers: unsigned.map((s) => formatSigner(s, { includeEmail: true })),
+        });
+      }
+    }
+
+    if (targetSigner.status === 'signed') {
+      return res.status(409).json({ error: `${targetSigner.name} has already signed this document.` });
+    }
+
+    let rawToken = generatedTokens.get(targetSigner.id);
+    if (!rawToken) {
+      rawToken = generateSigningToken();
+      db.prepare('UPDATE document_signers SET token_hash = ? WHERE id = ?').run(sha256Hex(rawToken), targetSigner.id);
+    }
+
+    // Email other signers if we just locked the draft and SMTP is configured.
+    if (generatedTokens.size > 0 && mailer) {
+      const updatedDoc = db.prepare('SELECT * FROM documents WHERE id = ?').get(doc.id);
+      for (const s of freshSigners) {
+        if (s.id === targetSigner.id) continue;
+        const tok = generatedTokens.get(s.id);
+        if (tok) {
+          void sendSignerInviteEmail({ mailer, cfg, doc: updatedDoc, signer: s, signingUrl: `${base}/sign/${tok}` });
+        }
+      }
+    }
+
+    res.json({
+      signing_url: `${base}/sign/${rawToken}`,
+      signing_path: `/sign/${rawToken}`,
+      document: loadDocumentDetail(doc.id),
+      signer: formatSigner(targetSigner, { includeEmail: true }),
+    });
+  });
+
+  // GET /api/portal/admin/documents/:id/verify — cryptographic integrity check
+  router.get('/:id/verify', (req, res) => {
+    const doc = findDocumentByIdOrKey(req.params.id);
+    if (!doc) return res.status(404).json({ error: 'Document not found.' });
+    const locked = doc.status !== 'draft';
+    const currentContentSha = sha256Hex(doc.content_md || '');
+    const contentMatch = locked ? Boolean(doc.content_sha256) && doc.content_sha256 === currentContentSha : null;
+    let pdfMatch = null;
+    if (doc.final_pdf_storage_name && doc.final_pdf_sha256) {
+      const storedPath = path.join(DOCUMENTS_DIR, path.basename(doc.final_pdf_storage_name));
+      if (fs.existsSync(storedPath)) {
+        pdfMatch = sha256Hex(fs.readFileSync(storedPath)) === doc.final_pdf_sha256;
+      } else {
+        pdfMatch = false;
+      }
+    }
+    res.json({
+      doc_key: doc.doc_key,
+      status: doc.status,
+      locked,
+      content_sha256: doc.content_sha256 || '',
+      content_verified: contentMatch,
+      final_pdf_sha256: doc.final_pdf_sha256 || '',
+      pdf_verified: pdfMatch,
+      verified: locked && contentMatch === true && (pdfMatch === null || pdfMatch === true),
     });
   });
 

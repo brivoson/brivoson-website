@@ -40,6 +40,7 @@ const VERSIONED_ASSETS = [
   'portal-admin-documents.js',
   'portal-admin-chatbots.js',
   'sign.js',
+  'file-viewer.js',
 ];
 // Single source of truth for pages: clean route -> template in views/ (not publicly served).
 const PAGES = [
@@ -218,6 +219,10 @@ function createApp(overrides = {}) {
     fs.readFileSync(path.join(viewsDir, 'sign.html'), 'utf8'),
     assetHashes
   );
+  const fileViewerHtml = injectAssetVersions(
+    fs.readFileSync(path.join(viewsDir, 'file-viewer.html'), 'utf8'),
+    assetHashes
+  );
   const portalAdminChatbotsHtml = injectAssetVersions(
     fs.readFileSync(path.join(viewsDir, 'portal-admin-chatbots.html'), 'utf8'),
     assetHashes
@@ -243,6 +248,11 @@ function createApp(overrides = {}) {
   app.get('/sign/:token', (_req, res) => {
     res.set('Cache-Control', 'no-cache, must-revalidate');
     res.type('html').send(signHtml);
+  });
+
+  app.get('/view', (_req, res) => {
+    res.set('Cache-Control', 'no-cache, must-revalidate');
+    res.type('html').send(fileViewerHtml);
   });
 
   app.get('/portal/admin/chatbots', (req, res) => {

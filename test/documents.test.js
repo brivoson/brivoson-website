@@ -226,3 +226,178 @@ test('full document lifecycle: draft -> edit -> send -> multi-party e-sign -> fi
   const voidedView = await fetch(`${baseUrl}/api/sign/${dupToken}`);
   assert.equal(voidedView.status, 404);
 });
+
+test('task-linked contract workflow: auto-parse hooks -> start-signing -> auto-attach locked PDF -> multi-party -> verify -> complete', async () => {
+  // 1. Create a task (simulating admin-9)
+  const taskRes = await fetch(`${baseUrl}/api/portal/admin/tasks`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({
+      project_slug: 'admin',
+      title: 'Sign Operating Agreement',
+      assignee: 'greg',
+    }),
+  });
+  assert.equal(taskRes.status, 201);
+  const task = await taskRes.json();
+
+  // 2. Create a contract linked to the task with embedded signer & field hooks (no manual signers array!)
+  const contractMd = [
+    '<!-- contract-signers:',
+    'phil | Phillip Breedlove | phil@brivoson.com | Managing Member',
+    'greg | Gregory Miller | greg@brivoson.com | Managing Member',
+    '-->',
+    '# Brivoson LLC Operating Agreement',
+    '',
+    'Greg Notice Address: {{field:greg:Notice Address}}',
+    '',
+    '- Gregory Miller: {{signature:greg}} Date: {{date:greg}}',
+    '- Phillip Breedlove: {{signature:phil}} Date: {{date:phil}}',
+  ].join('\n');
+
+  const docRes = await fetch(`${baseUrl}/api/portal/admin/documents`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({
+      title: 'Operating Agreement Test',
+      source_task_key: task.task_key,
+      content_md: contractMd,
+    }),
+  });
+  assert.equal(docRes.status, 201);
+  const doc = await docRes.json();
+  assert.equal(doc.signers.length, 2);
+  assert.deepEqual(
+    doc.signers.map((s) => s.signer_key),
+    ['phil', 'greg']
+  );
+
+  // Task detail now surfaces the linked contract
+  const taskBefore = await (
+    await fetch(`${baseUrl}/api/portal/admin/tasks/${task.task_key}`, { headers: { Cookie: adminCookie } })
+  ).json();
+  assert.equal(taskBefore.documents.length, 1);
+  assert.equal(taskBefore.documents[0].doc_key, doc.doc_key);
+
+  // 3. Greg clicks "Sign Contract" (locks draft & returns signing_path for greg)
+  const gregStart = await fetch(`${baseUrl}/api/portal/admin/documents/${doc.doc_key}/start-signing`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ signer_key: 'greg' }),
+  });
+  assert.equal(gregStart.status, 200);
+  const gregStartData = await gregStart.json();
+  assert.equal(gregStartData.document.status, 'pending');
+  assert.equal(gregStartData.signer.signer_key, 'greg');
+  const gregToken = gregStartData.signing_path.split('/sign/')[1];
+
+  // 4. Greg fills his field and signs -> partially-signed locked PDF auto-attaches to task
+  const gregSign = await fetch(`${baseUrl}/api/sign/${gregToken}/submit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      signed_name: 'Gregory Miller',
+      signature_type: 'draw',
+      signature_data_url: SAMPLE_PNG_DATA_URL,
+      consent_accepted: true,
+      field_values: { 'Notice Address': '123 Main St, Dallas, TX' },
+    }),
+  });
+  assert.equal(gregSign.status, 200);
+  const gregSignData = await gregSign.json();
+  assert.equal(gregSignData.completed, false);
+  assert.ok(gregSignData.document.task_attachment_id);
+
+  // Task now has the locked contract PDF attached
+  const taskAfterGreg = await (
+    await fetch(`${baseUrl}/api/portal/admin/tasks/${task.task_key}`, { headers: { Cookie: adminCookie } })
+  ).json();
+  assert.equal(taskAfterGreg.attachments.length, 1);
+  assert.equal(taskAfterGreg.attachments[0].kind, 'contract');
+  assert.match(taskAfterGreg.attachments[0].original_name, /Signed-1-of-2\.pdf$/);
+  assert.equal(taskAfterGreg.attachments[0].sha256.length, 64);
+
+  // Contract cannot be altered once locked
+  const tamperRes = await fetch(`${baseUrl}/api/portal/admin/documents/${doc.doc_key}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ content_md: '# Altered' }),
+  });
+  assert.equal(tamperRes.status, 409);
+
+  // 5. Reassign task back to Phil, Phil clicks "Sign Contract" (auto-matches logged-in user phil@brivoson.com)
+  const reassignRes = await fetch(`${baseUrl}/api/portal/admin/tasks/${task.task_key}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ assignee: 'phil' }),
+  });
+  assert.equal(reassignRes.status, 200);
+
+  const philStart = await fetch(`${baseUrl}/api/portal/admin/documents/${doc.doc_key}/start-signing`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({}),
+  });
+  assert.equal(philStart.status, 200);
+  const philStartData = await philStart.json();
+  assert.equal(philStartData.signer.signer_key, 'phil');
+  const philToken = philStartData.signing_path.split('/sign/')[1];
+
+  const philSign = await fetch(`${baseUrl}/api/sign/${philToken}/submit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      signed_name: 'Phillip Breedlove',
+      signature_type: 'type',
+      signature_data_url: SAMPLE_PNG_DATA_URL,
+      consent_accepted: true,
+    }),
+  });
+  assert.equal(philSign.status, 200);
+  const philSignData = await philSign.json();
+  assert.equal(philSignData.completed, true);
+
+  // Task attachment updated in-place to finalized signed PDF (still 1 attachment, updated name & hash)
+  const taskAfterPhil = await (
+    await fetch(`${baseUrl}/api/portal/admin/tasks/${task.task_key}`, { headers: { Cookie: adminCookie } })
+  ).json();
+  assert.equal(taskAfterPhil.attachments.length, 1);
+  assert.match(taskAfterPhil.attachments[0].original_name, /Signed\.pdf$/);
+
+  // Cryptographic verification passes
+  const verifyRes = await fetch(`${baseUrl}/api/portal/admin/documents/${doc.doc_key}/verify`, {
+    headers: { Cookie: adminCookie },
+  });
+  assert.equal(verifyRes.status, 200);
+  const verifyData = await verifyRes.json();
+  assert.equal(verifyData.verified, true);
+  assert.equal(verifyData.locked, true);
+  assert.equal(verifyData.pdf_verified, true);
+});
+
+test('site-wide /view page and inline markdown serving in wiki', async () => {
+  const viewRes = await fetch(`${baseUrl}/view?src=%2Fapi%2Fportal%2Fadmin%2Fwiki%2Ffiles%2F1&name=test.md`);
+  assert.equal(viewRes.status, 200);
+  const viewHtml = await viewRes.text();
+  assert.match(viewHtml, /viewer-download-btn/);
+
+  // Upload a .md file to brivoson/brivoson-llc wiki page and verify inline serving vs download=1
+  const fd = new FormData();
+  fd.append('file', new Blob(['# Hello Markdown\n\nTest body.'], { type: 'text/markdown' }), 'sample.md');
+  const upRes = await fetch(`${baseUrl}/api/portal/admin/wiki/spaces/brivoson/pages/brivoson-llc/files/upload`, {
+    method: 'POST',
+    headers: { Cookie: adminCookie },
+    body: fd,
+  });
+  assert.equal(upRes.status, 201);
+  const uploaded = await upRes.json();
+
+  const inlineRes = await fetch(`${baseUrl}${uploaded.href}`, { headers: { Cookie: adminCookie } });
+  assert.equal(inlineRes.status, 200);
+  assert.match(inlineRes.headers.get('content-disposition') || '', /^inline;/);
+  assert.match(inlineRes.headers.get('content-type') || '', /^text\/plain/);
+
+  const dlRes = await fetch(`${baseUrl}${uploaded.href}?download=1`, { headers: { Cookie: adminCookie } });
+  assert.equal(dlRes.status, 200);
+  assert.match(dlRes.headers.get('content-disposition') || '', /^attachment;/);
+});

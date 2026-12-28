@@ -211,10 +211,26 @@ function loadTaskDetail(taskRow) {
     .prepare('SELECT * FROM task_events WHERE task_id = ? ORDER BY created_at DESC, id DESC LIMIT 100')
     .all(taskRow.id)
     .map(formatEvent);
+  const docRows = db
+    .prepare(
+      `SELECT id, doc_key, title, status, content_sha256, final_pdf_sha256, task_attachment_id, updated_at, completed_at
+       FROM documents
+       WHERE LOWER(source_task_key) = LOWER(?)
+       ORDER BY updated_at DESC, id DESC`
+    )
+    .all(taskRow.task_key);
+  const signerStmt = db.prepare(
+    'SELECT id, signer_key, name, email, role_label, status, signed_at FROM document_signers WHERE document_id = ? ORDER BY sign_order ASC, id ASC'
+  );
+  const documents = docRows.map((d) => ({
+    ...d,
+    signers: signerStmt.all(d.id),
+  }));
   return {
     ...formatTask(taskRow),
     notes,
     attachments,
+    documents,
     events,
   };
 }

@@ -28,6 +28,7 @@ const {
   getDocumentPdfBuffer,
   removeDocumentFiles,
 } = require('../lib/documents');
+const { renderPdfBuffer } = require('../lib/documentPdf');
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -62,8 +63,52 @@ function createAdminDocumentsRouter({ cfg, mailer }) {
 
   router.use(requireAuth);
   router.use((req, res, next) => {
-    const perm = req.method === 'GET' || req.method === 'HEAD' ? 'documents:read' : 'documents:write';
+    const isRead =
+      req.method === 'GET' ||
+      req.method === 'HEAD' ||
+      (req.method === 'POST' && req.path === '/preview-pdf');
+    const perm = isRead ? 'documents:read' : 'documents:write';
     return requirePermission(perm)(req, res, next);
+  });
+
+  // POST /api/portal/admin/documents/preview-pdf — render live PDF preview from unsaved draft content
+  router.post('/preview-pdf', async (req, res) => {
+    const body = req.body || {};
+    const title = String(body.title || '').trim() || 'Untitled Draft';
+    const contentMd = String(body.content_md || '');
+    const docKey = String(body.doc_key || 'DRAFT-PREVIEW').trim() || 'DRAFT-PREVIEW';
+    let signers = sanitizeSignersInput(body.signers);
+    if (signers.length === 0 && contentMd) {
+      signers = parseContractSignersFromMd(contentMd);
+    }
+
+    try {
+      const pdfBuf = await renderPdfBuffer({
+        document: {
+          doc_key: docKey,
+          title,
+          status: 'draft',
+          content_md: contentMd,
+          content_sha256: '',
+          created_by: req.user.username,
+          created_at: new Date().toISOString().slice(0, 19).replace('T', ' '),
+        },
+        signers: signers.map((s) => ({ ...s, status: 'pending' })),
+        events: [],
+      });
+      const filename = sanitizePdfFilename(title, docKey);
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader(
+        'Content-Disposition',
+        `inline; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`
+      );
+      res.send(pdfBuf);
+    } catch (err) {
+      console.error('[brivoson] Live PDF preview failed:', err);
+      res.status(500).json({ error: 'Failed to generate PDF preview.' });
+    }
   });
 
   // GET /api/portal/admin/documents/wiki-sources — list markdown/text wiki files available to import

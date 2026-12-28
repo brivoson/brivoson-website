@@ -517,7 +517,11 @@
         </div>
         <div class="btn-group">
           ${isDraft ? '<button type="button" class="btn btn-sm" id="doc-save-btn">Save Draft</button>' : ''}
-          <a class="btn btn-sm${isCompleted ? ' btn-primary' : ''}" href="${esc(pdfViewUrl)}" target="_blank" rel="noopener noreferrer">${isCompleted ? 'View Signed PDF' : 'Preview PDF'}</a>
+          ${
+            isDraft
+              ? '<button type="button" class="btn btn-sm" id="doc-preview-pdf-btn">Preview PDF</button>'
+              : `<a class="btn btn-sm${isCompleted ? ' btn-primary' : ''}" href="${esc(pdfViewUrl)}" target="_blank" rel="noopener noreferrer">${isCompleted ? 'View Signed PDF' : 'Preview PDF'}</a>`
+          }
           ${isCompleted ? '<button type="button" class="btn btn-sm" id="doc-email-pdf-btn">Email PDF</button>' : ''}
           ${isCompleted ? '<button type="button" class="btn btn-sm" id="doc-save-wiki-btn">Save to Wiki</button>' : ''}
           ${isDraft || isPending ? '<button type="button" class="btn btn-sm btn-primary" id="doc-sign-now-btn">✍ Sign Contract</button>' : ''}
@@ -670,11 +674,24 @@
     const end = ta.selectionEnd ?? ta.value.length;
     ta.value = `${ta.value.slice(0, start)}${text}${ta.value.slice(end)}`;
     activeDoc.content_md = ta.value;
+    autoSizeEditorTextarea(ta);
     ta.focus();
     ta.selectionStart = ta.selectionEnd = start + text.length;
   }
 
+  function autoSizeEditorTextarea(ta) {
+    if (!ta) return;
+    ta.style.height = 'auto';
+    ta.style.height = `${Math.max(520, ta.scrollHeight + 12)}px`;
+  }
+
   function bindDetailHandlers() {
+    const mdTa = document.getElementById('doc-md-ta');
+    if (mdTa) {
+      autoSizeEditorTextarea(mdTa);
+      mdTa.addEventListener('input', () => autoSizeEditorTextarea(mdTa));
+    }
+
     document.getElementById('doc-back-btn')?.addEventListener('click', (e) => {
       e.preventDefault();
       recentSigningLinks = [];
@@ -691,6 +708,43 @@
       try {
         await saveDraft(false);
       } catch (err) {
+        toast(err.message, true);
+      }
+    });
+
+    document.getElementById('doc-preview-pdf-btn')?.addEventListener('click', async () => {
+      syncDraftInputsFromDom();
+      const previewWin = window.open('', '_blank');
+      if (previewWin) {
+        previewWin.document.title = `Preview — ${activeDoc.title || activeDoc.doc_key}`;
+        previewWin.document.body.innerHTML =
+          '<p style="font-family:system-ui,sans-serif;padding:24px;color:#374151;">Generating live PDF preview…</p>';
+      }
+      try {
+        const res = await fetch(`${API_BASE}/preview-pdf`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            doc_key: activeDoc.doc_key,
+            title: activeDoc.title,
+            content_md: activeDoc.content_md,
+            signers: draftSigners,
+          }),
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.error || `Preview failed (${res.status})`);
+        }
+        const blob = await res.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        if (previewWin && !previewWin.closed) {
+          previewWin.location.href = blobUrl;
+        } else {
+          window.open(blobUrl, '_blank', 'noopener,noreferrer');
+        }
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+      } catch (err) {
+        if (previewWin && !previewWin.closed) previewWin.close();
         toast(err.message, true);
       }
     });

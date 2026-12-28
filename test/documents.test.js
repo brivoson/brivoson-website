@@ -587,3 +587,35 @@ test('Tier 1 & 2: revisions/restore, templates, request-changes, pending banner,
   ).json();
   assert.equal(pubVerifyBad.verified, false);
 });
+
+test('POST /api/portal/admin/documents/preview-pdf renders unsaved draft without saving to DB', async () => {
+  const beforeList = await (
+    await fetch(`${baseUrl}/api/portal/admin/documents`, { headers: { Cookie: adminCookie } })
+  ).json();
+
+  const res = await fetch(`${baseUrl}/api/portal/admin/documents/preview-pdf`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({
+      title: 'Unsaved Operating Agreement Preview',
+      content_md: [
+        '# OPERATING AGREEMENT OF BRIVOSON LLC',
+        '',
+        '> **Draft Notice:** Fill in all `[BRACKETED STUBS]` before execution.',
+        '',
+        'THIS OPERATING AGREEMENT (this **"Agreement"**) of **Brivoson LLC**, a Texas LLC (the **"Company"**).',
+      ].join('\n'),
+      signers: [{ signer_key: 'phil', name: 'Phillip Breedlove', email: 'phil@brivoson.com', role_label: 'Member' }],
+    }),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'application/pdf');
+  const buf = Buffer.from(await res.arrayBuffer());
+  assert.equal(buf.subarray(0, 5).toString('utf8'), '%PDF-');
+  assert.ok(buf.length > 1000);
+
+  const afterList = await (
+    await fetch(`${baseUrl}/api/portal/admin/documents`, { headers: { Cookie: adminCookie } })
+  ).json();
+  assert.equal(afterList.length, beforeList.length);
+});

@@ -21,6 +21,9 @@ const {
   sanitizePdfFilename,
   sendSignerInviteEmail,
   emailExecutedPdf,
+  isDocumentExpired,
+  recordDocumentRevision,
+  listDocumentRevisions,
   parseContractSignersFromMd,
   getDocumentPdfBuffer,
   removeDocumentFiles,
@@ -88,6 +91,11 @@ function createAdminDocumentsRouter({ cfg, mailer }) {
       where.push('d.status = ?');
       params.push(String(req.query.status));
     }
+    if (req.query.templates === '1' || req.query.templates === 'true') {
+      where.push('d.is_template = 1');
+    } else if (req.query.templates === '0' || req.query.templates === 'false') {
+      where.push('d.is_template = 0');
+    }
     if (req.query.q) {
       const q = `%${String(req.query.q).trim()}%`;
       where.push('(d.doc_key LIKE ? OR d.title LIKE ? OR d.source_task_key LIKE ?)');
@@ -97,16 +105,24 @@ function createAdminDocumentsRouter({ cfg, mailer }) {
     const whereSql = where.length ? `WHERE ${where.join(' AND ')}` : '';
     const rows = db
       .prepare(
-        `SELECT d.id, d.doc_key, d.title, d.status, d.source_wiki_file_id, d.source_task_key,
+        `SELECT d.id, d.doc_key, d.title, d.status, d.is_template, d.allow_signer_edits, d.expires_at, d.last_reminded_at,
+                d.source_wiki_file_id, d.source_task_key,
                 d.created_by, d.sent_at, d.completed_at, d.voided_at, d.created_at, d.updated_at,
                 (SELECT COUNT(*) FROM document_signers s WHERE s.document_id = d.id) AS signer_count,
-                (SELECT COUNT(*) FROM document_signers s WHERE s.document_id = d.id AND s.status = 'signed') AS signed_count
+                (SELECT COUNT(*) FROM document_signers s WHERE s.document_id = d.id AND s.status = 'signed') AS signed_count,
+                (SELECT COUNT(*) FROM document_revisions r WHERE r.document_id = d.id) AS revision_count
          FROM documents d
          ${whereSql}
          ORDER BY d.updated_at DESC, d.id DESC
          LIMIT 200`
       )
-      .all(...params);
+      .all(...params)
+      .map((r) => ({
+        ...r,
+        is_template: Boolean(r.is_template),
+        allow_signer_edits: Boolean(r.allow_signer_edits),
+        expired: isDocumentExpired(r),
+      }));
     res.json(rows);
   });
 
@@ -148,10 +164,14 @@ function createAdminDocumentsRouter({ cfg, mailer }) {
     }
 
     const docKey = nextDocKey();
+    const isTemplate = body.is_template ? 1 : 0;
+    const allowSignerEdits = body.allow_signer_edits === false ? 0 : 1;
+    const expiresAt = String(body.expires_at || '').trim() || null;
+
     const info = db
       .prepare(
-        `INSERT INTO documents (doc_key, title, status, content_md, source_wiki_file_id, source_task_key, created_by)
-         VALUES (?, ?, 'draft', ?, ?, ?, ?)`
+        `INSERT INTO documents (doc_key, title, status, content_md, source_wiki_file_id, source_task_key, is_template, allow_signer_edits, expires_at, created_by)
+         VALUES (?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         docKey,
@@ -159,6 +179,9 @@ function createAdminDocumentsRouter({ cfg, mailer }) {
         contentMd,
         sourceWikiFileId,
         String(body.source_task_key || '').trim(),
+        isTemplate,
+        allowSignerEdits,
+        expiresAt,
         req.user.username
       );
 
@@ -171,12 +194,19 @@ function createAdminDocumentsRouter({ cfg, mailer }) {
       insSigner.run(docId, s.signer_key, s.name, s.email, s.role_label, s.sign_order);
     }
 
+    recordDocumentRevision(docId, {
+      title,
+      contentMd,
+      editedBy: req.user.username,
+      summary: sourceWikiFileId ? 'Imported from Wiki' : isTemplate ? 'Initial template' : 'Initial draft',
+    });
+
     recordDocEvent(docId, {
       eventType: 'created',
       actor: req.user.username,
       ip: clientIp(req),
       userAgent: req.get('user-agent') || '',
-      details: { source_wiki_file_id: sourceWikiFileId },
+      details: { source_wiki_file_id: sourceWikiFileId, is_template: Boolean(isTemplate) },
     });
 
     res.status(201).json(loadDocumentDetail(docId));
@@ -189,19 +219,31 @@ function createAdminDocumentsRouter({ cfg, mailer }) {
     res.json(loadDocumentDetail(doc.id));
   });
 
-  // PATCH /api/portal/admin/documents/:id (draft only)
+  // PATCH /api/portal/admin/documents/:id (draft for content/signers; metadata flags also updatable)
   router.patch('/:id', (req, res) => {
     const doc = findDocumentByIdOrKey(req.params.id);
     if (!doc) return res.status(404).json({ error: 'Document not found.' });
-    if (doc.status !== 'draft') {
+
+    const body = req.body || {};
+    const touchesContent =
+      body.title !== undefined ||
+      body.content_md !== undefined ||
+      body.signers !== undefined ||
+      body.source_task_key !== undefined;
+
+    if (doc.status !== 'draft' && touchesContent) {
       return res.status(409).json({ error: 'Only draft documents can be edited. Duplicate this document to create a new editable draft.' });
     }
 
-    const body = req.body || {};
     const nextTitle = body.title !== undefined ? String(body.title).trim() : doc.title;
     if (!nextTitle) return res.status(400).json({ error: 'Title cannot be empty.' });
     const nextContent = body.content_md !== undefined ? String(body.content_md) : doc.content_md;
     const nextTaskKey = body.source_task_key !== undefined ? String(body.source_task_key || '').trim() : doc.source_task_key;
+    const nextIsTemplate = body.is_template !== undefined ? (body.is_template ? 1 : 0) : doc.is_template || 0;
+    const nextAllowEdits =
+      body.allow_signer_edits !== undefined ? (body.allow_signer_edits ? 1 : 0) : doc.allow_signer_edits ?? 1;
+    const nextExpiresAt =
+      body.expires_at !== undefined ? String(body.expires_at || '').trim() || null : doc.expires_at || null;
 
     let nextSigners = null;
     if (body.signers !== undefined) {
@@ -214,12 +256,14 @@ function createAdminDocumentsRouter({ cfg, mailer }) {
       }
     }
 
+    const contentChanged = nextTitle !== doc.title || nextContent !== doc.content_md;
+
     const tx = db.transaction(() => {
       db.prepare(
         `UPDATE documents
-         SET title = ?, content_md = ?, source_task_key = ?, updated_at = datetime('now')
+         SET title = ?, content_md = ?, source_task_key = ?, is_template = ?, allow_signer_edits = ?, expires_at = ?, updated_at = datetime('now')
          WHERE id = ?`
-      ).run(nextTitle, nextContent, nextTaskKey, doc.id);
+      ).run(nextTitle, nextContent, nextTaskKey, nextIsTemplate, nextAllowEdits, nextExpiresAt, doc.id);
 
       if (nextSigners !== null) {
         db.prepare('DELETE FROM document_signers WHERE document_id = ?').run(doc.id);
@@ -230,6 +274,15 @@ function createAdminDocumentsRouter({ cfg, mailer }) {
         for (const s of nextSigners) {
           insSigner.run(doc.id, s.signer_key, s.name, s.email, s.role_label, s.sign_order);
         }
+      }
+
+      if (contentChanged) {
+        recordDocumentRevision(doc.id, {
+          title: nextTitle,
+          contentMd: nextContent,
+          editedBy: req.user.username,
+          summary: String(body.revision_summary || '').trim() || 'Draft updated',
+        });
       }
     });
     tx();
@@ -242,6 +295,162 @@ function createAdminDocumentsRouter({ cfg, mailer }) {
     });
 
     res.json(loadDocumentDetail(doc.id));
+  });
+
+  // GET /api/portal/admin/documents/:id/revisions — full revision history with content for diffing
+  router.get('/:id/revisions', (req, res) => {
+    const doc = findDocumentByIdOrKey(req.params.id);
+    if (!doc) return res.status(404).json({ error: 'Document not found.' });
+    res.json(listDocumentRevisions(doc.id, { includeContent: true }));
+  });
+
+  // POST /api/portal/admin/documents/:id/revisions/:revId/restore — restore revision into draft
+  router.post('/:id/revisions/:revId/restore', (req, res) => {
+    const doc = findDocumentByIdOrKey(req.params.id);
+    if (!doc) return res.status(404).json({ error: 'Document not found.' });
+    if (doc.status !== 'draft') {
+      return res.status(409).json({ error: 'Only draft documents can restore revisions.' });
+    }
+    const rev = db
+      .prepare('SELECT * FROM document_revisions WHERE id = ? AND document_id = ?')
+      .get(Number(req.params.revId), doc.id);
+    if (!rev) return res.status(404).json({ error: 'Revision not found.' });
+
+    db.transaction(() => {
+      db.prepare("UPDATE documents SET title = ?, content_md = ?, updated_at = datetime('now') WHERE id = ?").run(
+        rev.title,
+        rev.content_md,
+        doc.id
+      );
+      recordDocumentRevision(doc.id, {
+        title: rev.title,
+        contentMd: rev.content_md,
+        editedBy: req.user.username,
+        summary: `Restored from v${rev.version_number}`,
+      });
+    })();
+
+    recordDocEvent(doc.id, {
+      eventType: 'revision_restored',
+      actor: req.user.username,
+      ip: clientIp(req),
+      userAgent: req.get('user-agent') || '',
+      details: { restored_version: rev.version_number },
+    });
+
+    res.json(loadDocumentDetail(doc.id));
+  });
+
+  // POST /api/portal/admin/documents/:id/use-template — create a new draft from a template/doc
+  router.post('/:id/use-template', (req, res) => {
+    const src = findDocumentByIdOrKey(req.params.id);
+    if (!src) return res.status(404).json({ error: 'Template document not found.' });
+    const srcSigners = db
+      .prepare('SELECT * FROM document_signers WHERE document_id = ? ORDER BY sign_order ASC, id ASC')
+      .all(src.id);
+
+    const body = req.body || {};
+    const title = String(body.title || '').trim() || src.title;
+    const taskKey = String(body.source_task_key || '').trim();
+    const docKey = nextDocKey();
+
+    const info = db
+      .prepare(
+        `INSERT INTO documents (doc_key, title, status, content_md, source_wiki_file_id, source_task_key, is_template, allow_signer_edits, created_by)
+         VALUES (?, ?, 'draft', ?, ?, ?, 0, ?, ?)`
+      )
+      .run(docKey, title, src.content_md, src.source_wiki_file_id || null, taskKey, src.allow_signer_edits ?? 1, req.user.username);
+    const newId = info.lastInsertRowid;
+
+    const insSigner = db.prepare(
+      `INSERT INTO document_signers (document_id, signer_key, name, email, role_label, sign_order)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    );
+    for (const s of srcSigners) {
+      insSigner.run(newId, s.signer_key, s.name, s.email, s.role_label, s.sign_order);
+    }
+
+    recordDocumentRevision(newId, {
+      title,
+      contentMd: src.content_md,
+      editedBy: req.user.username,
+      summary: `Created from template ${src.doc_key}`,
+    });
+    recordDocEvent(newId, {
+      eventType: 'created',
+      actor: req.user.username,
+      ip: clientIp(req),
+      userAgent: req.get('user-agent') || '',
+      details: { from_template: src.doc_key },
+    });
+
+    res.status(201).json(loadDocumentDetail(newId));
+  });
+
+  // POST /api/portal/admin/documents/:id/remind — remind all unsigned signers
+  router.post('/:id/remind', async (req, res) => {
+    const doc = findDocumentByIdOrKey(req.params.id);
+    if (!doc) return res.status(404).json({ error: 'Document not found.' });
+    if (doc.status !== 'pending') return res.status(409).json({ error: 'Reminders can only be sent for pending documents.' });
+    if (isDocumentExpired(doc)) return res.status(410).json({ error: 'This document has expired. Extend its expiration date first.' });
+
+    const unsigned = db
+      .prepare("SELECT * FROM document_signers WHERE document_id = ? AND status NOT IN ('signed', 'declined') ORDER BY sign_order ASC, id ASC")
+      .all(doc.id);
+    if (!unsigned.length) return res.status(409).json({ error: 'No pending signers to remind.' });
+
+    const base = publicBaseUrl(req);
+    const links = [];
+    let emailed = 0;
+
+    for (const s of unsigned) {
+      const rawToken = generateSigningToken();
+      db.prepare("UPDATE document_signers SET token_hash = ?, emailed_at = datetime('now') WHERE id = ?").run(
+        sha256Hex(rawToken),
+        s.id
+      );
+      const url = `${base}/sign/${rawToken}`;
+      links.push({ signer_id: s.id, signer_key: s.signer_key, name: s.name, email: s.email, url });
+      const ok = await sendSignerInviteEmail({ mailer, cfg, doc, signer: s, signingUrl: url });
+      if (ok) emailed++;
+    }
+
+    db.prepare("UPDATE documents SET last_reminded_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(doc.id);
+    recordDocEvent(doc.id, {
+      eventType: 'reminder_sent',
+      actor: req.user.username,
+      ip: clientIp(req),
+      userAgent: req.get('user-agent') || '',
+      details: { signer_count: unsigned.length, emailed },
+    });
+
+    res.json({ ok: true, reminded: unsigned.length, emailed, signing_links: links, smtp_configured: Boolean(mailer) });
+  });
+
+  // POST /api/portal/admin/documents/:id/signers/:signerId/magic-link — generate direct customer link without emailing
+  router.post('/:id/signers/:signerId/magic-link', (req, res) => {
+    const doc = findDocumentByIdOrKey(req.params.id);
+    if (!doc) return res.status(404).json({ error: 'Document not found.' });
+    if (doc.status !== 'pending') return res.status(409).json({ error: 'Magic links are available for pending documents.' });
+    const signer = db
+      .prepare('SELECT * FROM document_signers WHERE id = ? AND document_id = ?')
+      .get(Number(req.params.signerId), doc.id);
+    if (!signer) return res.status(404).json({ error: 'Signer not found.' });
+    if (signer.status === 'signed') return res.status(409).json({ error: 'This signer has already signed.' });
+
+    const rawToken = generateSigningToken();
+    db.prepare('UPDATE document_signers SET token_hash = ? WHERE id = ?').run(sha256Hex(rawToken), signer.id);
+    const signingUrl = `${publicBaseUrl(req)}/sign/${rawToken}`;
+
+    recordDocEvent(doc.id, {
+      signerId: signer.id,
+      eventType: 'magic_link_created',
+      actor: req.user.username,
+      ip: clientIp(req),
+      userAgent: req.get('user-agent') || '',
+    });
+
+    res.json({ signing_url: signingUrl, signing_path: `/sign/${rawToken}`, signer: formatSigner(signer, { includeEmail: true }) });
   });
 
   // DELETE /api/portal/admin/documents/:id (draft or voided only)

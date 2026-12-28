@@ -41,6 +41,7 @@ const VERSIONED_ASSETS = [
   'portal-admin-chatbots.js',
   'sign.js',
   'file-viewer.js',
+  'verify.js',
 ];
 // Single source of truth for pages: clean route -> template in views/ (not publicly served).
 const PAGES = [
@@ -223,6 +224,10 @@ function createApp(overrides = {}) {
     fs.readFileSync(path.join(viewsDir, 'file-viewer.html'), 'utf8'),
     assetHashes
   );
+  const verifyHtml = injectAssetVersions(
+    fs.readFileSync(path.join(viewsDir, 'verify.html'), 'utf8'),
+    assetHashes
+  );
   const portalAdminChatbotsHtml = injectAssetVersions(
     fs.readFileSync(path.join(viewsDir, 'portal-admin-chatbots.html'), 'utf8'),
     assetHashes
@@ -253,6 +258,53 @@ function createApp(overrides = {}) {
   app.get('/view', (_req, res) => {
     res.set('Cache-Control', 'no-cache, must-revalidate');
     res.type('html').send(fileViewerHtml);
+  });
+
+  app.get('/verify', (_req, res) => {
+    res.set('Cache-Control', 'no-cache, must-revalidate');
+    res.type('html').send(verifyHtml);
+  });
+
+  const verifyLimiter = createRateLimiter({ windowMs: 60_000, max: 30 });
+  app.post('/api/verify-pdf', (req, res) => {
+    if (!verifyLimiter(clientIp(req))) {
+      return res.status(429).json({ error: 'Too many verification requests. Please wait a moment.' });
+    }
+    const sha = String(req.body?.sha256 || '').trim().toLowerCase();
+    if (!/^[0-9a-f]{64}$/.test(sha)) {
+      return res.status(400).json({ error: 'A valid 64-character SHA-256 hex digest is required.' });
+    }
+    const { db } = require('./lib/db');
+    let doc = db
+      .prepare('SELECT id, doc_key, title, status, completed_at, content_sha256, final_pdf_sha256 FROM documents WHERE LOWER(final_pdf_sha256) = ?')
+      .get(sha);
+    if (!doc) {
+      const att = db
+        .prepare("SELECT id FROM task_attachments WHERE kind = 'contract' AND LOWER(sha256) = ?")
+        .get(sha);
+      if (att) {
+        doc = db
+          .prepare('SELECT id, doc_key, title, status, completed_at, content_sha256, final_pdf_sha256 FROM documents WHERE task_attachment_id = ?')
+          .get(att.id);
+      }
+    }
+    if (!doc) {
+      return res.json({ verified: false });
+    }
+    const signers = db
+      .prepare('SELECT name, status, signed_at FROM document_signers WHERE document_id = ? ORDER BY sign_order ASC, id ASC')
+      .all(doc.id);
+    res.json({
+      verified: true,
+      document: {
+        doc_key: doc.doc_key,
+        title: doc.title,
+        status: doc.status,
+        completed_at: doc.completed_at,
+        content_sha256: doc.content_sha256,
+        signers,
+      },
+    });
   });
 
   app.get('/portal/admin/chatbots', (req, res) => {

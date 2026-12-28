@@ -234,10 +234,47 @@
           </label>
 
           <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
-            <button type="button" class="btn btn-danger" id="sig-decline-btn">Decline</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-danger" id="sig-decline-btn">Decline</button>
+              <button type="button" class="btn" id="sig-changes-btn">Need changes?</button>
+            </div>
             <button type="button" class="btn btn-primary" id="sig-submit-btn">Sign &amp; Submit Document</button>
           </div>
-        </section>`;
+        </section>
+
+        <!-- Request Changes / Edit Mode Modal -->
+        <div id="changes-modal" class="modal-backdrop hidden">
+          <div class="modal-box" style="max-width:680px;max-height:88vh;display:flex;flex-direction:column;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
+              <h2 style="margin:0;font-size:1.1rem;">Request Changes Before Signing</h2>
+              <button type="button" class="btn btn-sm" id="cm-close">✕</button>
+            </div>
+            <p class="muted" style="margin:0 0 12px;font-size:0.85rem;">
+              Describe what you would like updated. Our team will be notified immediately.
+            </p>
+            <div id="cm-err" class="banner banner-err hidden"></div>
+            <div class="field">
+              <label for="cm-msg">Your Message / Requested Changes</label>
+              <textarea id="cm-msg" rows="4" placeholder="e.g. Please update the effective date or clarify section 4.2…"></textarea>
+            </div>
+            ${
+              doc.allow_signer_edits && !doc.any_signed
+                ? `<label style="display:flex;align-items:center;gap:8px;font-size:0.86rem;margin-bottom:10px;cursor:pointer;">
+                    <input type="checkbox" id="cm-edit-toggle" style="width:auto;" />
+                    <strong>Edit Mode:</strong> Propose direct edits to the contract text (creates a new draft revision for review)
+                  </label>
+                  <div id="cm-edit-wrap" class="field hidden">
+                    <label for="cm-md">Proposed Contract Text</label>
+                    <textarea id="cm-md" rows="10" style="font-family:'JetBrains Mono',monospace;font-size:0.82rem;">${esc(doc.content_md)}</textarea>
+                  </div>`
+                : ''
+            }
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px;">
+              <button type="button" class="btn" id="cm-cancel">Cancel</button>
+              <button type="button" class="btn btn-primary" id="cm-submit">Send Change Request</button>
+            </div>
+          </div>
+        </div>`;
     }
 
     root.innerHTML = `
@@ -409,6 +446,58 @@
         await load();
       } catch (err) {
         showErr(err.message);
+      }
+    });
+
+    const cmModal = document.getElementById('changes-modal');
+    const closeCm = () => cmModal?.classList.add('hidden');
+    document.getElementById('sig-changes-btn')?.addEventListener('click', () => {
+      cmModal?.classList.remove('hidden');
+      document.getElementById('cm-msg')?.focus();
+    });
+    document.getElementById('cm-close')?.addEventListener('click', closeCm);
+    document.getElementById('cm-cancel')?.addEventListener('click', closeCm);
+    document.getElementById('cm-edit-toggle')?.addEventListener('change', (e) => {
+      document.getElementById('cm-edit-wrap')?.classList.toggle('hidden', !e.target.checked);
+    });
+    document.getElementById('cm-submit')?.addEventListener('click', async () => {
+      const cmErr = document.getElementById('cm-err');
+      const msg = (document.getElementById('cm-msg')?.value || '').trim();
+      const editToggle = document.getElementById('cm-edit-toggle');
+      const proposed = editToggle && editToggle.checked ? document.getElementById('cm-md')?.value : undefined;
+      if (!msg && proposed === undefined) {
+        if (cmErr) {
+          cmErr.textContent = 'Please enter a message describing your requested changes.';
+          cmErr.classList.remove('hidden');
+        }
+        return;
+      }
+      const btn = document.getElementById('cm-submit');
+      btn.disabled = true;
+      btn.textContent = 'Sending…';
+      try {
+        const res = await fetch(`/api/sign/${encodeURIComponent(token)}/request-changes`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ message: msg, proposed_content_md: proposed }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Failed to send request');
+        closeCm();
+        root.innerHTML = `<section class="card"><div class="banner banner-ok" style="margin:0;">
+          <strong>Change request sent!</strong> ${
+            data.returned_to_draft
+              ? `Your proposed edits were saved as <strong>v${data.version_number}</strong> and the sender has been notified to review and re-send.`
+              : 'The sender has been notified and will review your comments.'
+          }
+        </div></section>`;
+      } catch (err) {
+        if (cmErr) {
+          cmErr.textContent = err.message;
+          cmErr.classList.remove('hidden');
+        }
+        btn.disabled = false;
+        btn.textContent = 'Send Change Request';
       }
     });
 

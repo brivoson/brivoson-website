@@ -631,12 +631,54 @@ $('#logout-btn').addEventListener('click', async () => {
   location.href = '/login';
 });
 
+async function loadCustomerUnsignedBanner() {
+  if (document.getElementById('unsigned-contracts-banner')) return;
+  try {
+    const items = await api('/api/portal/pending-signatures');
+    if (!Array.isArray(items) || !items.length) return;
+    const first = items[0];
+    const banner = document.createElement('div');
+    banner.id = 'unsigned-contracts-banner';
+    banner.style.cssText =
+      'display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 20px;background:rgba(217,119,6,0.14);border-bottom:1px solid rgba(217,119,6,0.35);font-size:0.9rem;';
+    const label =
+      items.length === 1
+        ? `✍ You have an unsigned contract ready for your signature: <strong>${esc(first.title)}</strong>`
+        : `✍ You have <strong>${items.length} unsigned contracts</strong> ready for your signature (next: <strong>${esc(first.title)}</strong>)`;
+    banner.innerHTML = `
+      <div>${label}</div>
+      <button type="button" class="btn btn-sm btn-primary" id="cust-banner-sign-btn">Review &amp; Sign →</button>`;
+    banner.querySelector('#cust-banner-sign-btn').addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = 'Opening…';
+      try {
+        const res = await api(`/api/portal/pending-signatures/${first.document_id}/open`, { method: 'POST' });
+        if (res && res.signing_path) location.href = res.signing_path;
+      } catch (err) {
+        alert(err.message);
+        btn.disabled = false;
+        btn.textContent = 'Review & Sign →';
+      }
+    });
+    const header = document.querySelector('header');
+    if (header && header.parentNode) {
+      header.parentNode.insertBefore(banner, header.nextSibling);
+    } else {
+      document.body.insertBefore(banner, document.body.firstChild);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 (async function init() {
   try {
     const res = await api('/api/auth/me');
     me = res.user;
     myAccess = res.access || { spaces: [], pages: [], projects: [] };
     projects = myAccess.projects || [];
+    void loadCustomerUnsignedBanner();
 
     if (me.role !== 'admin') {
       clientPreview = false;

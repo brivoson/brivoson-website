@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Verify Signed Document — Brivoson Electronic Signatures</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/portal.css" />
+  <style>
+    .verify-wrap { max-width: 720px; margin: 0 auto; padding: 36px 18px 64px; }
+    .verify-drop {
+      border: 2px dashed var(--border); border-radius: 14px; padding: 44px 24px;
+      text-align: center; cursor: pointer; background: var(--surface-alt);
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .verify-drop.drag { border-color: var(--accent, #2563eb); background: rgba(37,99,235,0.06); }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .verify-kv { display: grid; grid-template-columns: 150px 1fr; gap: 6px 12px; font-size: 0.88rem; margin-top: 12px; }
+    @media (max-width: 560px) { .verify-kv { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="verify-wrap">
+    <header style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:24px;">
+      <a href="/" class="portal-brand" style="text-decoration:none;display:flex;align-items:center;gap:10px;">
+        <img src="/favicon.svg" alt="" width="28" height="28" />
+        <strong style="font-size:1rem;">Brivoson Document Verification</strong>
+      </a>
+      <button type="button" class="btn btn-sm" data-theme-toggle data-theme-label="1"></button>
+    </header>
+
+    <section class="card">
+      <h1 style="margin:0 0 6px;font-size:1.5rem;">Verify a Signed PDF</h1>
+      <p class="muted" style="margin:0 0 18px;font-size:0.9rem;">
+        Drop a Brivoson-signed PDF below to verify its SHA-256 fingerprint. Hashing happens locally in your browser — your file is never uploaded.
+      </p>
+
+      <div id="verify-drop" class="verify-drop" role="button" tabindex="0">
+        <div style="font-size:2rem;margin-bottom:8px;">🔒</div>
+        <div style="font-weight:600;margin-bottom:4px;">Drop PDF here or click to choose a file</div>
+        <div class="muted" style="font-size:0.82rem;">Checks cryptographic authenticity against Brivoson's signature ledger</div>
+        <input id="verify-file-input" type="file" accept="application/pdf,.pdf" class="hidden" />
+      </div>
+
+      <div id="verify-result" class="hidden" style="margin-top:18px;"></div>
+    </section>
+  </div>
+
+  <script src="/verify.js"></script>
+</body>
+</html>

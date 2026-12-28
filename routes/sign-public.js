@@ -11,6 +11,9 @@ const {
   recordDocEvent,
   clientIp,
   sanitizePdfFilename,
+  isDocumentExpired,
+  recordDocumentRevision,
+  notifyAdminsContractEvent,
   syncDocumentPdfToTask,
   finalizeDocument,
   getDocumentPdfBuffer,
@@ -65,6 +68,9 @@ function createSignPublicRouter({ cfg, mailer }) {
     if (doc.status === 'draft') {
       return res.status(404).json({ error: 'This document has not been sent for signature yet.' });
     }
+    if (doc.status === 'pending' && isDocumentExpired(doc)) {
+      return res.status(410).json({ error: 'This signing link has expired. Please ask the sender for a new link.' });
+    }
 
     if (!signer.viewed_at) {
       db.prepare(
@@ -96,6 +102,9 @@ function createSignPublicRouter({ cfg, mailer }) {
         content_md: doc.content_md,
         content_sha256: doc.content_sha256,
         source_task_key: doc.source_task_key || '',
+        allow_signer_edits: doc.allow_signer_edits === undefined ? true : Boolean(doc.allow_signer_edits),
+        any_signed: allSigners.some((s) => s.status === 'signed'),
+        expires_at: doc.expires_at || '',
         sent_at: doc.sent_at,
         completed_at: doc.completed_at,
       },
@@ -112,6 +121,7 @@ function createSignPublicRouter({ cfg, mailer }) {
 
     if (doc.status === 'voided') return res.status(410).json({ error: 'This document has been voided.' });
     if (doc.status !== 'pending') return res.status(409).json({ error: `Document is already ${doc.status}.` });
+    if (isDocumentExpired(doc)) return res.status(410).json({ error: 'This signing link has expired.' });
     if (signer.status === 'signed') return res.status(409).json({ error: 'You have already signed this document.' });
     if (signer.status === 'declined') return res.status(409).json({ error: 'You previously declined this document.' });
 
@@ -198,6 +208,27 @@ function createSignPublicRouter({ cfg, mailer }) {
       .prepare('SELECT * FROM document_signers WHERE document_id = ? ORDER BY sign_order ASC, id ASC')
       .all(doc.id);
 
+    const signedCount = allSigners.filter((s) => s.status === 'signed').length;
+    void notifyAdminsContractEvent({
+      cfg,
+      mailer,
+      doc: finalDoc,
+      title:
+        finalDoc.status === 'completed'
+          ? `Contract Completed: ${finalDoc.title}`
+          : `Contract Signed (${signedCount}/${allSigners.length}): ${finalDoc.title}`,
+      description:
+        finalDoc.status === 'completed'
+          ? `**${signedName}** signed **${finalDoc.title}** (${finalDoc.doc_key}). All parties have signed and the finalized PDF is ready.`
+          : `**${signedName}** signed **${finalDoc.title}** (${finalDoc.doc_key}). Waiting on remaining signer(s).`,
+      color: finalDoc.status === 'completed' ? 0x10b981 : 0x2563eb,
+      fields: [
+        { name: 'Document', value: finalDoc.doc_key, inline: true },
+        { name: 'Signer', value: `${signedName} (${signer.email})`, inline: true },
+        finalDoc.source_task_key ? { name: 'Task', value: finalDoc.source_task_key, inline: true } : null,
+      ],
+    });
+
     res.json({
       ok: true,
       completed: finalDoc.status === 'completed',
@@ -235,7 +266,108 @@ function createSignPublicRouter({ cfg, mailer }) {
       details: { reason },
     });
 
+    void notifyAdminsContractEvent({
+      cfg,
+      mailer,
+      doc,
+      title: `Contract Declined: ${doc.title}`,
+      description: `**${signer.name}** declined to sign **${doc.title}** (${doc.doc_key}).`,
+      color: 0xdc2626,
+      fields: [
+        { name: 'Signer', value: `${signer.name} (${signer.email})`, inline: true },
+        reason ? { name: 'Reason', value: reason, inline: false } : null,
+        doc.source_task_key ? { name: 'Task', value: doc.source_task_key, inline: true } : null,
+      ],
+    });
+
     res.json({ ok: true, status: 'declined' });
+  });
+
+  // POST /api/sign/:token/request-changes — signer suggests changes or proposes a revised draft before signing
+  router.post('/:token/request-changes', (req, res) => {
+    const found = findSignerByToken(req.params.token);
+    if (!found) return res.status(404).json({ error: 'Signing link is invalid or has expired.' });
+    const { signer, doc } = found;
+
+    if (doc.status !== 'pending') return res.status(409).json({ error: `Document is ${doc.status}.` });
+    if (isDocumentExpired(doc)) return res.status(410).json({ error: 'This signing link has expired.' });
+    if (signer.status === 'signed') return res.status(409).json({ error: 'You have already signed this document.' });
+
+    const message = String(req.body?.message || '').trim().slice(0, 2000);
+    const proposedMd = req.body?.proposed_content_md !== undefined ? String(req.body.proposed_content_md) : null;
+    if (!message && !proposedMd) {
+      return res.status(400).json({ error: 'Please describe the requested changes or provide updated text.' });
+    }
+
+    const anySigned =
+      db.prepare("SELECT COUNT(*) AS n FROM document_signers WHERE document_id = ? AND status = 'signed'").get(doc.id).n > 0;
+    const canProposeEdit = Boolean(doc.allow_signer_edits) && !anySigned && proposedMd !== null && proposedMd !== doc.content_md;
+
+    let newVersion = null;
+    if (canProposeEdit) {
+      db.transaction(() => {
+        db.prepare(
+          `UPDATE documents
+           SET status = 'draft', content_md = ?, content_sha256 = '', updated_at = datetime('now')
+           WHERE id = ?`
+        ).run(proposedMd, doc.id);
+        db.prepare("UPDATE document_signers SET token_hash = '' WHERE document_id = ?").run(doc.id);
+        const rev = recordDocumentRevision(doc.id, {
+          title: doc.title,
+          contentMd: proposedMd,
+          editedBy: signer.name,
+          summary: message || `Proposed edits by ${signer.name}`,
+        });
+        newVersion = rev.version_number;
+      })();
+    }
+
+    recordDocEvent(doc.id, {
+      signerId: signer.id,
+      eventType: 'changes_requested',
+      actor: signer.name,
+      ip: clientIp(req),
+      userAgent: req.get('user-agent') || '',
+      details: { message, proposed_revision: newVersion },
+    });
+
+    if (doc.source_task_key) {
+      const task = db
+        .prepare('SELECT id FROM tasks WHERE LOWER(task_key) = LOWER(?) AND deleted_at IS NULL')
+        .get(doc.source_task_key);
+      if (task) {
+        const noteText = newVersion
+          ? `**${signer.name}** proposed changes on **${doc.doc_key}** (saved as **v${newVersion}** draft for review):\n\n${message || '_(See revision diff in contract)_'}`
+          : `**${signer.name}** requested changes on **${doc.doc_key}**:\n\n${message}`;
+        db.prepare(
+          `INSERT INTO task_notes (task_id, author, body, kind, client_visible)
+           VALUES (?, ?, ?, 'comment', 1)`
+        ).run(task.id, signer.name, noteText);
+        db.prepare("UPDATE tasks SET updated_at = datetime('now') WHERE id = ?").run(task.id);
+      }
+    }
+
+    void notifyAdminsContractEvent({
+      cfg,
+      mailer,
+      doc,
+      title: `Changes Requested: ${doc.title}`,
+      description: newVersion
+        ? `**${signer.name}** proposed a new revision (**v${newVersion}**) for **${doc.title}** (${doc.doc_key}). The contract has been returned to draft for review.`
+        : `**${signer.name}** requested changes on **${doc.title}** (${doc.doc_key}).`,
+      color: 0xd97706,
+      fields: [
+        { name: 'Signer', value: `${signer.name} (${signer.email})`, inline: true },
+        message ? { name: 'Comment', value: message.slice(0, 1000), inline: false } : null,
+        doc.source_task_key ? { name: 'Task', value: doc.source_task_key, inline: true } : null,
+      ],
+    });
+
+    res.json({
+      ok: true,
+      returned_to_draft: Boolean(newVersion),
+      version_number: newVersion,
+    });
   });
 
   // GET /api/sign/:token/pdf

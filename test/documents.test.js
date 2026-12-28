@@ -401,3 +401,189 @@ test('site-wide /view page and inline markdown serving in wiki', async () => {
   assert.equal(dlRes.status, 200);
   assert.match(dlRes.headers.get('content-disposition') || '', /^attachment;/);
 });
+
+test('Tier 1 & 2: revisions/restore, templates, request-changes, pending banner, magic-link, reminders, expiry, and public /verify', async () => {
+  // 1. Create a reusable template
+  const tplRes = await fetch(`${baseUrl}/api/portal/admin/documents`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({
+      title: 'Standard MSA Template',
+      is_template: true,
+      content_md: '# MSA v1\n\nRate: $150/hr\n\n{{signature:phil}} {{date:phil}}',
+      signers: [{ signer_key: 'phil', name: 'Phillip Breedlove', email: 'phil@brivoson.com', role_label: 'Owner' }],
+    }),
+  });
+  assert.equal(tplRes.status, 201);
+  const tpl = await tplRes.json();
+  assert.equal(tpl.is_template, true);
+  assert.equal(tpl.revisions.length, 1);
+
+  // Filter templates list
+  const tplList = await (
+    await fetch(`${baseUrl}/api/portal/admin/documents?templates=1`, { headers: { Cookie: adminCookie } })
+  ).json();
+  assert.ok(tplList.some((d) => d.doc_key === tpl.doc_key));
+
+  // 2. Create a contract from the template linked to a task
+  const task = await (
+    await fetch(`${baseUrl}/api/portal/admin/tasks`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+      body: JSON.stringify({ project_slug: 'brivoson', title: 'Client MSA Signing' }),
+    })
+  ).json();
+
+  const useRes = await fetch(`${baseUrl}/api/portal/admin/documents/${tpl.doc_key}/use-template`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ title: 'Acme Corp MSA', source_task_key: task.task_key }),
+  });
+  assert.equal(useRes.status, 201);
+  const doc = await useRes.json();
+  assert.equal(doc.is_template, false);
+  assert.equal(doc.revisions.length, 1);
+
+  // 3. Edit draft -> creates v2, then restore v1 -> creates v3
+  const editRes = await fetch(`${baseUrl}/api/portal/admin/documents/${doc.doc_key}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ content_md: '# MSA v2\n\nRate: $175/hr\n\n{{signature:phil}} {{date:phil}}', revision_summary: 'Updated rate' }),
+  });
+  assert.equal(editRes.status, 200);
+  const revs = await (
+    await fetch(`${baseUrl}/api/portal/admin/documents/${doc.doc_key}/revisions`, { headers: { Cookie: adminCookie } })
+  ).json();
+  assert.equal(revs.length, 2);
+  assert.equal(revs[0].version_number, 2);
+
+  const v1 = revs.find((r) => r.version_number === 1);
+  const restoreRes = await fetch(`${baseUrl}/api/portal/admin/documents/${doc.doc_key}/revisions/${v1.id}/restore`, {
+    method: 'POST',
+    headers: { Cookie: adminCookie },
+  });
+  assert.equal(restoreRes.status, 200);
+  const restored = await restoreRes.json();
+  assert.equal(restored.revisions.length, 3);
+  assert.match(restored.content_md, /\$150\/hr/);
+
+  // 4. Send for signature -> appears in pending-signatures banner API for Phil
+  const sendRes = await fetch(`${baseUrl}/api/portal/admin/documents/${doc.doc_key}/send`, {
+    method: 'POST',
+    headers: { Cookie: adminCookie },
+  });
+  assert.equal(sendRes.status, 200);
+
+  const pendingBanner = await (
+    await fetch(`${baseUrl}/api/portal/pending-signatures`, { headers: { Cookie: adminCookie } })
+  ).json();
+  assert.ok(pendingBanner.some((p) => p.doc_key === doc.doc_key));
+
+  // Open from banner issues a fresh signing link
+  const openBanner = await (
+    await fetch(`${baseUrl}/api/portal/pending-signatures/${doc.id}/open`, {
+      method: 'POST',
+      headers: { Cookie: adminCookie },
+    })
+  ).json();
+  assert.match(openBanner.signing_path, /^\/sign\//);
+  const token1 = openBanner.signing_path.split('/sign/')[1];
+
+  // 5. Signer requests changes with proposed text -> creates v4 & returns to draft + posts note on task
+  const chgRes = await fetch(`${baseUrl}/api/sign/${token1}/request-changes`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      message: 'Can we do $160/hr?',
+      proposed_content_md: '# MSA v4\n\nRate: $160/hr\n\n{{signature:phil}} {{date:phil}}',
+    }),
+  });
+  assert.equal(chgRes.status, 200);
+  const chgData = await chgRes.json();
+  assert.equal(chgData.returned_to_draft, true);
+  assert.equal(chgData.version_number, 4);
+
+  const taskWithNote = await (
+    await fetch(`${baseUrl}/api/portal/admin/tasks/${task.task_key}`, { headers: { Cookie: adminCookie } })
+  ).json();
+  assert.ok(taskWithNote.notes.some((n) => n.body.includes('$160/hr')));
+
+  // 6. Re-send, test magic link & reminder, then sign and verify on public /verify + /api/verify-pdf
+  const resendDoc = await fetch(`${baseUrl}/api/portal/admin/documents/${doc.doc_key}/send`, {
+    method: 'POST',
+    headers: { Cookie: adminCookie },
+  });
+  assert.equal(resendDoc.status, 200);
+  const sentDoc = await resendDoc.json();
+  const signerId = sentDoc.document.signers[0].id;
+
+  const remindRes = await fetch(`${baseUrl}/api/portal/admin/documents/${doc.doc_key}/remind`, {
+    method: 'POST',
+    headers: { Cookie: adminCookie },
+  });
+  assert.equal(remindRes.status, 200);
+  assert.equal((await remindRes.json()).reminded, 1);
+
+  const magicRes = await fetch(`${baseUrl}/api/portal/admin/documents/${doc.doc_key}/signers/${signerId}/magic-link`, {
+    method: 'POST',
+    headers: { Cookie: adminCookie },
+  });
+  assert.equal(magicRes.status, 200);
+  const magicToken = (await magicRes.json()).signing_path.split('/sign/')[1];
+
+  // Test expiration enforcement (set expires_at to yesterday -> 410, then clear -> 200)
+  await fetch(`${baseUrl}/api/portal/admin/documents/${doc.doc_key}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ expires_at: '2020-01-01' }),
+  });
+  const expiredView = await fetch(`${baseUrl}/api/sign/${magicToken}`);
+  assert.equal(expiredView.status, 410);
+
+  await fetch(`${baseUrl}/api/portal/admin/documents/${doc.doc_key}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    body: JSON.stringify({ expires_at: '' }),
+  });
+
+  const signFinal = await fetch(`${baseUrl}/api/sign/${magicToken}/submit`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      signed_name: 'Phillip Breedlove',
+      signature_type: 'draw',
+      signature_data_url: SAMPLE_PNG_DATA_URL,
+      consent_accepted: true,
+    }),
+  });
+  assert.equal(signFinal.status, 200);
+  assert.equal((await signFinal.json()).completed, true);
+
+  // Public /verify page & /api/verify-pdf
+  const verifyPage = await fetch(`${baseUrl}/verify`);
+  assert.equal(verifyPage.status, 200);
+
+  const completedDoc = await (
+    await fetch(`${baseUrl}/api/portal/admin/documents/${doc.doc_key}`, { headers: { Cookie: adminCookie } })
+  ).json();
+  assert.equal(completedDoc.final_pdf_sha256.length, 64);
+
+  const pubVerifyOk = await (
+    await fetch(`${baseUrl}/api/verify-pdf`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sha256: completedDoc.final_pdf_sha256 }),
+    })
+  ).json();
+  assert.equal(pubVerifyOk.verified, true);
+  assert.equal(pubVerifyOk.document.doc_key, doc.doc_key);
+
+  const pubVerifyBad = await (
+    await fetch(`${baseUrl}/api/verify-pdf`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sha256: '0'.repeat(64) }),
+    })
+  ).json();
+  assert.equal(pubVerifyBad.verified, false);
+});

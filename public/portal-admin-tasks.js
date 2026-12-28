@@ -447,6 +447,62 @@
     const notes = t.notes || [];
     const events = t.events || [];
 
+    // Unified chronological chat-style stream (notes + standalone file uploads + contract signing milestones)
+    const parseTs = (sql) => {
+      if (!sql) return 0;
+      const norm = String(sql).includes('T') ? sql : `${String(sql).replace(' ', 'T')}Z`;
+      return Date.parse(norm) || 0;
+    };
+    const streamItems = [];
+    for (const n of notes) {
+      streamItems.push({ kind: 'note', ts: parseTs(n.created_at), id: n.id, data: n });
+    }
+    for (const f of topFiles) {
+      streamItems.push({ kind: 'file', ts: parseTs(f.created_at), id: f.id, data: f });
+    }
+    for (const ev of events) {
+      if (ev.action === 'contract_signed' || ev.action === 'contract_completed') {
+        streamItems.push({ kind: 'contract_event', ts: parseTs(ev.created_at), id: ev.id, data: ev });
+      }
+    }
+    streamItems.sort((a, b) => a.ts - b.ts || a.id - b.id);
+
+    const streamHtml = streamItems.length
+      ? streamItems
+          .map((item) => {
+            if (item.kind === 'note') {
+              return renderNoteCard(
+                item.data,
+                (t.attachments || []).filter((a) => a.note_id === item.data.id)
+              );
+            }
+            if (item.kind === 'file') {
+              return `<div class="note-card hidden-note" style="padding:10px 12px;">
+                <div class="note-head" style="margin-bottom:6px;">
+                  <strong>@${esc(item.data.uploaded_by || 'system')}</strong>
+                  <span class="pill pill-muted">📎 Attached file</span>
+                  <span class="muted">${esc(formatAgo(item.data.created_at))}</span>
+                </div>
+                ${renderFileRow(item.data)}
+              </div>`;
+            }
+            const ev = item.data;
+            const d = ev.detail || {};
+            const label =
+              ev.action === 'contract_completed'
+                ? `Completed & signed <strong>${esc(d.doc_key || 'contract')}</strong> (${d.signed_count || ''}/${d.signer_count || ''} signed)`
+                : `Signed <strong>${esc(d.doc_key || 'contract')}</strong> (${d.signed_count || ''}/${d.signer_count || ''} signed)`;
+            return `<div class="note-card client-note" style="padding:10px 12px;border-left-color:#10b981;">
+              <div class="note-head" style="margin-bottom:0;">
+                <strong>✍ ${esc(ev.actor || 'Signer')}</strong>
+                <span>${label}</span>
+                <span class="muted" style="margin-left:auto;">${esc(formatAgo(ev.created_at))}</span>
+              </div>
+            </div>`;
+          })
+          .join('')
+      : '<p class="muted" style="margin:0 0 8px;">No messages or attachments yet. Post an update or attach a file below.</p>';
+
     const labelsHtml = (t.labels || [])
       .map((l) => `<span class="pill pill-muted">${esc(l)}</span>`)
       .join('');
@@ -548,40 +604,24 @@
             }
           </section>
 
-          <!-- Files / Attachments Card -->
-          <section class="card">
-            <div class="detail-between">
-              <h2 style="margin:0;font-size:1.1rem;">Files (${topFiles.length})</h2>
+          <!-- Unified Chat-Style Activity & Messages Card -->
+          <section class="card" id="td-notes-card">
+            <div class="detail-between" style="margin-bottom:12px;">
+              <h2 style="margin:0;font-size:1.1rem;">Activity &amp; Messages (${streamItems.length})</h2>
               <div class="detail-row">
-                <button type="button" class="btn btn-sm" id="td-add-file-btn">📎 Add File</button>
+                <button type="button" class="btn btn-sm" id="td-add-file-btn">📎 Upload File</button>
                 <input type="file" id="td-file-input" multiple class="hidden" />
               </div>
             </div>
-            ${
-              topFiles.length
-                ? `<div class="file-list">${topFiles.map(renderFileRow).join('')}</div>`
-                : '<p class="muted" style="margin:10px 0 0;font-size:0.86rem;">Attach screenshots, reports, specs, or deliverables.</p>'
-            }
-          </section>
-
-          <!-- Notes Card -->
-          <section class="card" id="td-notes-card">
-            <h2 style="margin:0 0 12px;font-size:1.1rem;">Notes (${notes.length})</h2>
-            ${
-              notes.length
-                ? notes
-                    .map((n) => renderNoteCard(n, (t.attachments || []).filter((a) => a.note_id === n.id)))
-                    .join('')
-                : '<p class="muted" style="margin:0 0 8px;">No notes yet.</p>'
-            }
+            ${streamHtml}
 
             <div class="composer-box">
-              <textarea id="td-note-body" rows="4" placeholder="Add a note… (Markdown supported; paste screenshots directly)">${esc(composerDraft.body)}</textarea>
+              <textarea id="td-note-body" rows="3" placeholder="Write a message… (Markdown supported; paste screenshots or attach files below)">${esc(composerDraft.body)}</textarea>
               ${queuedHtml}
               <div class="detail-between" style="margin-top:10px;">
                 <div class="detail-row">
                   <select id="td-note-kind" style="width:auto;padding:5px 9px;font-size:0.84rem;">
-                    <option value="comment"${composerDraft.kind === 'comment' ? ' selected' : ''}>Comment</option>
+                    <option value="comment"${composerDraft.kind === 'comment' ? ' selected' : ''}>Message</option>
                     <option value="ai_instruction"${composerDraft.kind === 'ai_instruction' ? ' selected' : ''}>🤖 AI instruction</option>
                   </select>
                   <label class="filter-check${composerDraft.kind === 'ai_instruction' ? ' hidden' : ''}" id="td-note-vis-wrap">
@@ -591,9 +631,9 @@
                   <button type="button" class="btn btn-sm" id="td-note-attach-btn">📎 Attach</button>
                   <input type="file" id="td-note-file-input" multiple class="hidden" />
                 </div>
-                <button type="button" class="btn btn-sm btn-primary" id="td-note-post">Post Note</button>
+                <button type="button" class="btn btn-sm btn-primary" id="td-note-post">Send</button>
               </div>
-              <p class="muted" style="margin:8px 0 0;font-size:0.78rem;">Notes are hidden from the customer unless you switch visibility on.</p>
+              <p class="muted" style="margin:8px 0 0;font-size:0.78rem;">Messages are hidden from the customer unless you switch visibility on.</p>
             </div>
           </section>
         </div>
@@ -1033,26 +1073,47 @@
 
   async function openAddContractModal() {
     if (!activeTask || !contractModal || !contractWikiList) return;
-    contractWikiList.innerHTML = '<p class="muted" style="margin:0;">Loading Markdown files from Internal Wiki…</p>';
+    contractWikiList.innerHTML = '<p class="muted" style="margin:0;">Loading templates and Internal Wiki files…</p>';
     contractModal.classList.remove('hidden');
     try {
-      const files = await api('/api/portal/admin/documents/wiki-sources');
-      if (!files.length) {
-        contractWikiList.innerHTML = '<p class="muted" style="margin:0;">No Markdown files found in the Internal Wiki.</p>';
-        return;
+      const [templates, files] = await Promise.all([
+        api('/api/portal/admin/documents?templates=1').catch(() => []),
+        api('/api/portal/admin/documents/wiki-sources').catch(() => []),
+      ]);
+      const parts = [];
+      if (templates.length) {
+        parts.push('<div class="muted" style="font-size:0.78rem;font-weight:700;text-transform:uppercase;margin-top:4px;">Contract Templates</div>');
+        parts.push(
+          ...templates.map(
+            (tpl) => `<div class="file-row">
+              <div class="file-ico">TPL</div>
+              <div class="file-info">
+                <div class="file-name">${esc(tpl.title)}</div>
+                <div class="muted" style="font-size:0.78rem;">${esc(tpl.doc_key)} · ${tpl.signer_count} signer(s)</div>
+              </div>
+              <button type="button" class="btn btn-sm btn-primary" data-use-tpl-contract="${esc(tpl.doc_key)}">Use Template</button>
+            </div>`
+          )
+        );
       }
-      contractWikiList.innerHTML = files
-        .map(
-          (f) => `<div class="file-row">
-            <div class="file-ico">MD</div>
-            <div class="file-info">
-              <div class="file-name">${esc(f.label)}</div>
-              <div class="muted" style="font-size:0.78rem;">${esc(f.space_slug)}/${esc(f.page_slug)} · ${esc(formatBytes(f.size_bytes))}</div>
-            </div>
-            <button type="button" class="btn btn-sm btn-primary" data-import-wiki-contract="${f.id}">Attach &amp; Edit</button>
-          </div>`
-        )
-        .join('');
+      if (files.length) {
+        parts.push('<div class="muted" style="font-size:0.78rem;font-weight:700;text-transform:uppercase;margin-top:8px;">Internal Wiki Markdown Files</div>');
+        parts.push(
+          ...files.map(
+            (f) => `<div class="file-row">
+              <div class="file-ico">MD</div>
+              <div class="file-info">
+                <div class="file-name">${esc(f.label)}</div>
+                <div class="muted" style="font-size:0.78rem;">${esc(f.space_slug)}/${esc(f.page_slug)} · ${esc(formatBytes(f.size_bytes))}</div>
+              </div>
+              <button type="button" class="btn btn-sm btn-primary" data-import-wiki-contract="${f.id}">Attach &amp; Edit</button>
+            </div>`
+          )
+        );
+      }
+      contractWikiList.innerHTML = parts.length
+        ? parts.join('')
+        : '<p class="muted" style="margin:0;">No contract templates or Markdown files found yet.</p>';
     } catch (err) {
       contractWikiList.innerHTML = `<div class="banner banner-err">${esc(err.message)}</div>`;
     }
@@ -1079,6 +1140,23 @@
   });
 
   contractWikiList?.addEventListener('click', async (e) => {
+    const tplBtn = e.target.closest('[data-use-tpl-contract]');
+    if (tplBtn && activeTask) {
+      tplBtn.disabled = true;
+      try {
+        const created = await api(`/api/portal/admin/documents/${encodeURIComponent(tplBtn.dataset.useTplContract)}/use-template`, {
+          method: 'POST',
+          body: JSON.stringify({ source_task_key: activeTask.task_key }),
+        });
+        contractModal?.classList.add('hidden');
+        location.href = `/portal/admin/documents/${encodeURIComponent(created.doc_key)}`;
+      } catch (err) {
+        toast(err.message, true);
+        tplBtn.disabled = false;
+      }
+      return;
+    }
+
     const btn = e.target.closest('[data-import-wiki-contract]');
     if (!btn || !activeTask) return;
     btn.disabled = true;

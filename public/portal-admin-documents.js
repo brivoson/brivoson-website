@@ -140,7 +140,11 @@
 
   async function loadList() {
     const params = new URLSearchParams();
-    if (filterStatus.value) params.set('status', filterStatus.value);
+    if (filterStatus.value === '__templates__') {
+      params.set('templates', '1');
+    } else if (filterStatus.value) {
+      params.set('status', filterStatus.value);
+    }
     if (filterQ.value.trim()) params.set('q', filterQ.value.trim());
     const qs = params.toString() ? `?${params.toString()}` : '';
     try {
@@ -153,11 +157,13 @@
       tableBody.innerHTML = rows
         .map((d) => {
           const href = `${BASE_PATH}/${encodeURIComponent(d.doc_key)}`;
+          const tplBadge = d.is_template ? ' <span class="doc-status doc-status-viewed">Template</span>' : '';
+          const expBadge = d.expired ? ' <span class="doc-status doc-status-voided">Expired</span>' : '';
           return `<tr>
             <td class="mono"><a href="${href}" data-open-doc="${esc(d.doc_key)}">${esc(d.doc_key)}</a></td>
-            <td><a href="${href}" data-open-doc="${esc(d.doc_key)}" style="font-weight:600;">${esc(d.title)}</a>${d.source_task_key ? ` <span class="muted mono" style="font-size:0.78rem;">(${esc(d.source_task_key)})</span>` : ''}</td>
+            <td><a href="${href}" data-open-doc="${esc(d.doc_key)}" style="font-weight:600;">${esc(d.title)}</a>${tplBadge}${expBadge}${d.source_task_key ? ` <span class="muted mono" style="font-size:0.78rem;">(${esc(d.source_task_key)})</span>` : ''}</td>
             <td><span class="doc-status doc-status-${esc(d.status)}">${esc(d.status)}</span></td>
-            <td>${d.signed_count} / ${d.signer_count} signed</td>
+            <td>${d.signed_count} / ${d.signer_count} signed${d.revision_count ? ` · v${d.revision_count}` : ''}</td>
             <td class="muted">${esc(formatAgo(d.updated_at))}</td>
           </tr>`;
         })
@@ -280,6 +286,100 @@
     }
   });
 
+  // ── Revision Diff Modal ──
+  const rdModal = document.getElementById('rev-diff-modal');
+  const rdFrom = document.getElementById('rdm-from');
+  const rdTo = document.getElementById('rdm-to');
+  const rdDiff = document.getElementById('rdm-diff');
+  const rdStats = document.getElementById('rdm-stats');
+  let loadedRevs = [];
+
+  document.getElementById('rdm-close')?.addEventListener('click', () => rdModal?.classList.add('hidden'));
+
+  function computeLineDiff(oldText, newText) {
+    const a = String(oldText || '').split('\n');
+    const b = String(newText || '').split('\n');
+    const m = a.length;
+    const n = b.length;
+    // LCS DP for clean line-by-line diff (fast for contracts up to ~2000 lines)
+    if (m * n > 2_000_000) {
+      return [
+        ...a.map((l) => ({ type: 'del', text: l })),
+        ...b.map((l) => ({ type: 'add', text: l })),
+      ];
+    }
+    const dp = Array.from({ length: m + 1 }, () => new Int32Array(n + 1));
+    for (let i = m - 1; i >= 0; i--) {
+      for (let j = n - 1; j >= 0; j--) {
+        dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
+    }
+    const out = [];
+    let i = 0;
+    let j = 0;
+    while (i < m && j < n) {
+      if (a[i] === b[j]) {
+        out.push({ type: 'same', text: a[i] });
+        i++;
+        j++;
+      } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+        out.push({ type: 'del', text: a[i++] });
+      } else {
+        out.push({ type: 'add', text: b[j++] });
+      }
+    }
+    while (i < m) out.push({ type: 'del', text: a[i++] });
+    while (j < n) out.push({ type: 'add', text: b[j++] });
+    return out;
+  }
+
+  function renderSelectedDiff() {
+    const revA = loadedRevs.find((r) => String(r.version_number) === rdFrom.value);
+    const revB = loadedRevs.find((r) => String(r.version_number) === rdTo.value);
+    if (!revA || !revB) return;
+    const lines = computeLineDiff(revA.content_md, revB.content_md);
+    const adds = lines.filter((l) => l.type === 'add').length;
+    const dels = lines.filter((l) => l.type === 'del').length;
+    rdStats.textContent = `+${adds} added, -${dels} removed`;
+    if (adds === 0 && dels === 0) {
+      rdDiff.innerHTML = '<div class="diff-line muted">No text differences between these two revisions.</div>';
+      return;
+    }
+    rdDiff.innerHTML = lines
+      .map((l) => {
+        const prefix = l.type === 'add' ? '+ ' : l.type === 'del' ? '- ' : '  ';
+        const cls = l.type === 'add' ? 'diff-line diff-add' : l.type === 'del' ? 'diff-line diff-del' : 'diff-line';
+        return `<div class="${cls}">${esc(prefix + l.text)}</div>`;
+      })
+      .join('');
+  }
+
+  rdFrom?.addEventListener('change', renderSelectedDiff);
+  rdTo?.addEventListener('change', renderSelectedDiff);
+
+  async function openRevisionDiffModal() {
+    if (!activeDoc || !rdModal) return;
+    rdDiff.innerHTML = '<div class="diff-line muted">Loading revisions…</div>';
+    rdModal.classList.remove('hidden');
+    try {
+      loadedRevs = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/revisions`);
+      if (loadedRevs.length < 2) {
+        rdDiff.innerHTML = '<div class="diff-line muted">At least two revisions are needed to compare changes.</div>';
+        return;
+      }
+      const opts = loadedRevs
+        .map((r) => `<option value="${r.version_number}">v${r.version_number} (${esc(r.edited_by)} · ${esc(r.summary || 'Edit')})</option>`)
+        .join('');
+      rdFrom.innerHTML = opts;
+      rdTo.innerHTML = opts;
+      rdFrom.value = String(loadedRevs[1].version_number);
+      rdTo.value = String(loadedRevs[0].version_number);
+      renderSelectedDiff();
+    } catch (err) {
+      rdDiff.innerHTML = `<div class="banner banner-err">${esc(err.message)}</div>`;
+    }
+  }
+
   // ── Detail / Editor View ──
   async function reloadDoc() {
     if (!activeDoc) return;
@@ -355,7 +455,7 @@
               <div class="muted" style="font-size:0.8rem;margin-top:2px;">${esc(s.email)}${s.role_label ? ` · ${esc(s.role_label)}` : ''}</div>
               ${s.signed_at ? `<div class="muted" style="font-size:0.76rem;margin-top:4px;">Signed ${esc(s.signed_at)} UTC${s.signed_ip ? ` · IP ${esc(s.signed_ip)}` : ''}</div>` : ''}
               ${s.decline_reason ? `<div class="muted" style="font-size:0.78rem;color:#b91c1c;margin-top:4px;">Reason: ${esc(s.decline_reason)}</div>` : ''}
-              ${isPending && s.status !== 'signed' ? `<div style="margin-top:8px;"><button type="button" class="btn btn-sm" data-resend-signer="${s.id}">New Link / Resend</button></div>` : ''}
+              ${isPending && s.status !== 'signed' ? `<div class="btn-group" style="margin-top:8px;"><button type="button" class="btn btn-sm" data-magic-link="${s.id}">Copy Magic Link</button><button type="button" class="btn btn-sm" data-resend-signer="${s.id}">Resend Email</button></div>` : ''}
             </div>`
           )
           .join('');
@@ -375,6 +475,25 @@
               .join('')}
           </section>`
         : '';
+
+    const revisions = activeDoc.revisions || [];
+    const revisionsHtml = revisions.length
+      ? revisions
+          .slice(0, 15)
+          .map(
+            (r) => `<div class="event-row" style="align-items:center;">
+              <div>
+                <strong>v${r.version_number}</strong> · ${esc(r.edited_by)}
+                ${r.summary ? `<div class="muted" style="font-size:0.75rem;">${esc(r.summary)}</div>` : ''}
+              </div>
+              <div class="btn-group">
+                <span class="muted" style="font-size:0.74rem;">${esc(formatAgo(r.created_at))}</span>
+                ${isDraft && r.version_number < revisions[0].version_number ? `<button type="button" class="btn btn-sm" data-restore-rev="${r.id}" style="padding:2px 7px;font-size:0.74rem;">Restore</button>` : ''}
+              </div>
+            </div>`
+          )
+          .join('')
+      : '<p class="muted" style="margin:0;font-size:0.84rem;">No revisions yet.</p>';
 
     const eventsHtml = (activeDoc.events || []).length
       ? activeDoc.events
@@ -403,6 +522,8 @@
           ${isCompleted ? '<button type="button" class="btn btn-sm" id="doc-save-wiki-btn">Save to Wiki</button>' : ''}
           ${isDraft || isPending ? '<button type="button" class="btn btn-sm btn-primary" id="doc-sign-now-btn">✍ Sign Contract</button>' : ''}
           ${isDraft ? '<button type="button" class="btn btn-sm" id="doc-send-btn">Send Links</button>' : ''}
+          ${isPending ? '<button type="button" class="btn btn-sm" id="doc-remind-btn">Send Reminder</button>' : ''}
+          ${activeDoc.is_template ? '<button type="button" class="btn btn-sm btn-primary" id="doc-use-tpl-btn">Use Template</button>' : ''}
           ${!isDraft ? '<button type="button" class="btn btn-sm" id="doc-dup-btn">Duplicate to Draft</button>' : ''}
           ${isPending ? '<button type="button" class="btn btn-sm btn-danger" id="doc-void-btn">Void</button>' : ''}
           ${isDraft || activeDoc.status === 'voided' ? '<button type="button" class="btn btn-sm btn-danger" id="doc-del-btn">Delete</button>' : ''}
@@ -452,6 +573,30 @@
             ${signersHtml}
           </section>
 
+          <section class="card" style="margin-bottom:16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+              <h3 style="margin:0;">Revisions (${revisions.length})</h3>
+              ${revisions.length >= 2 ? '<button type="button" class="btn btn-sm" id="doc-diff-btn">Compare Changes</button>' : ''}
+            </div>
+            ${revisionsHtml}
+          </section>
+
+          <section class="card" style="margin-bottom:16px;">
+            <h3 style="margin:0 0 10px;">Settings</h3>
+            <div class="field" style="margin-bottom:8px;">
+              <label for="doc-expires-in" style="font-size:0.8rem;">Expiration Date (optional)</label>
+              <input id="doc-expires-in" type="date" value="${esc((activeDoc.expires_at || '').slice(0, 10))}" />
+            </div>
+            <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;margin-bottom:6px;cursor:pointer;">
+              <input id="doc-allow-edits-in" type="checkbox" style="width:auto;" ${activeDoc.allow_signer_edits ? 'checked' : ''} />
+              Allow signer change requests / edits
+            </label>
+            <label style="display:flex;align-items:center;gap:8px;font-size:0.84rem;cursor:pointer;">
+              <input id="doc-is-tpl-in" type="checkbox" style="width:auto;" ${activeDoc.is_template ? 'checked' : ''} />
+              Mark as reusable Template
+            </label>
+          </section>
+
           <section class="card">
             <h3 style="margin:0 0 8px;">Audit Trail</h3>
             ${eventsHtml}
@@ -468,9 +613,15 @@
     const titleEl = document.getElementById('doc-title-in');
     const taskEl = document.getElementById('doc-task-in');
     const mdEl = document.getElementById('doc-md-ta');
+    const expEl = document.getElementById('doc-expires-in');
+    const allowEl = document.getElementById('doc-allow-edits-in');
+    const tplEl = document.getElementById('doc-is-tpl-in');
     if (titleEl) activeDoc.title = titleEl.value;
     if (taskEl) activeDoc.source_task_key = taskEl.value;
     if (mdEl) activeDoc.content_md = mdEl.value;
+    if (expEl) activeDoc.expires_at = expEl.value;
+    if (allowEl) activeDoc.allow_signer_edits = allowEl.checked;
+    if (tplEl) activeDoc.is_template = tplEl.checked;
     document.querySelectorAll('[data-signer-idx]').forEach((el) => {
       const idx = Number(el.dataset.signerIdx);
       if (!draftSigners[idx]) return;
@@ -488,6 +639,9 @@
         title: activeDoc.title,
         source_task_key: activeDoc.source_task_key,
         content_md: activeDoc.content_md,
+        expires_at: activeDoc.expires_at || '',
+        allow_signer_edits: activeDoc.allow_signer_edits,
+        is_template: activeDoc.is_template,
         signers: draftSigners,
       }),
     });
@@ -614,6 +768,56 @@
       }
     });
 
+    // Metadata settings auto-save (works on both draft and non-draft docs)
+    const saveMetaSetting = async () => {
+      try {
+        activeDoc = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            expires_at: document.getElementById('doc-expires-in')?.value || '',
+            allow_signer_edits: Boolean(document.getElementById('doc-allow-edits-in')?.checked),
+            is_template: Boolean(document.getElementById('doc-is-tpl-in')?.checked),
+          }),
+        });
+        toast('Settings updated');
+        renderDetail();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    };
+    document.getElementById('doc-expires-in')?.addEventListener('change', saveMetaSetting);
+    document.getElementById('doc-allow-edits-in')?.addEventListener('change', saveMetaSetting);
+    document.getElementById('doc-is-tpl-in')?.addEventListener('change', saveMetaSetting);
+
+    document.getElementById('doc-remind-btn')?.addEventListener('click', async () => {
+      try {
+        const res = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/remind`, { method: 'POST' });
+        recentSigningLinks = res.signing_links || [];
+        toast(res.smtp_configured ? `Reminded ${res.emailed} signer(s)` : 'Fresh reminder links generated above');
+        await reloadDoc();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+
+    document.getElementById('doc-use-tpl-btn')?.addEventListener('click', async () => {
+      const title = prompt('New contract title:', activeDoc.title);
+      if (!title || !title.trim()) return;
+      const taskKey = prompt('Linked task key (optional, e.g. admin-9):', '');
+      try {
+        const created = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/use-template`, {
+          method: 'POST',
+          body: JSON.stringify({ title: title.trim(), source_task_key: (taskKey || '').trim() }),
+        });
+        toast(`Created ${created.doc_key} from template`);
+        navigate(`${BASE_PATH}/${encodeURIComponent(created.doc_key)}`);
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+
+    document.getElementById('doc-diff-btn')?.addEventListener('click', () => openRevisionDiffModal());
+
     document.getElementById('doc-dup-btn')?.addEventListener('click', async () => {
       try {
         const copy = await api(`${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/duplicate`, { method: 'POST' });
@@ -702,6 +906,38 @@
         activeDoc.content_md = String(activeDoc.content_md || '').split(stub).join(val.trim());
         toast(`Replaced ${stub}`);
         renderDetail();
+        return;
+      }
+
+      const magicBtn = e.target.closest('[data-magic-link]');
+      if (magicBtn) {
+        const signerId = Number(magicBtn.dataset.magicLink);
+        try {
+          const res = await api(
+            `${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/signers/${signerId}/magic-link`,
+            { method: 'POST' }
+          );
+          await navigator.clipboard?.writeText(res.signing_url).catch(() => {});
+          toast(`Direct magic link copied for ${res.signer?.name || 'signer'}`);
+        } catch (err) {
+          toast(err.message, true);
+        }
+        return;
+      }
+
+      const restoreBtn = e.target.closest('[data-restore-rev]');
+      if (restoreBtn) {
+        if (!confirm('Restore this revision into the current draft?')) return;
+        try {
+          activeDoc = await api(
+            `${API_BASE}/${encodeURIComponent(activeDoc.doc_key)}/revisions/${Number(restoreBtn.dataset.restoreRev)}/restore`,
+            { method: 'POST' }
+          );
+          toast('Revision restored');
+          renderDetail();
+        } catch (err) {
+          toast(err.message, true);
+        }
         return;
       }
 

@@ -151,8 +151,58 @@
   renderSidebar(activeKey, null);
   ensureMobileChrome();
 
+  async function loadUnsignedContractsBanner() {
+    if (document.getElementById('unsigned-contracts-banner')) return;
+    try {
+      const res = await fetch('/api/portal/pending-signatures');
+      if (!res.ok) return;
+      const items = await res.json().catch(() => []);
+      if (!Array.isArray(items) || items.length === 0) return;
+
+      const host = document.querySelector('.admin-content') || document.body;
+      const banner = document.createElement('div');
+      banner.id = 'unsigned-contracts-banner';
+      banner.style.cssText =
+        'display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 20px;background:rgba(217,119,6,0.14);border-bottom:1px solid rgba(217,119,6,0.35);font-size:0.88rem;';
+
+      const first = items[0];
+      const label =
+        items.length === 1
+          ? `✍ You have an unsigned contract waiting for your signature: <strong>${esc(first.title)}</strong> (${esc(first.doc_key)})`
+          : `✍ You have <strong>${items.length} unsigned contracts</strong> waiting for your signature (next: <strong>${esc(first.title)}</strong>)`;
+
+      banner.innerHTML = `
+        <div>${label}</div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+          ${first.source_task_key ? `<a class="btn btn-sm" href="/portal/admin/tasks/${encodeURIComponent(first.source_task_key)}">View Task ${esc(first.source_task_key)}</a>` : ''}
+          <button type="button" class="btn btn-sm btn-primary" data-banner-sign-doc="${first.document_id}">Sign Now →</button>
+        </div>`;
+
+      banner.querySelector('[data-banner-sign-doc]').addEventListener('click', async (e) => {
+        const btn = e.currentTarget;
+        btn.disabled = true;
+        btn.textContent = 'Opening…';
+        try {
+          const openRes = await fetch(`/api/portal/pending-signatures/${first.document_id}/open`, { method: 'POST' });
+          const openData = await openRes.json().catch(() => ({}));
+          if (!openRes.ok || !openData.signing_path) throw new Error(openData.error || 'Unable to open signing page');
+          location.href = openData.signing_path;
+        } catch (err) {
+          alert(err.message);
+          btn.disabled = false;
+          btn.textContent = 'Sign Now →';
+        }
+      });
+
+      host.insertBefore(banner, host.firstChild);
+    } catch {
+      // ignore banner errors
+    }
+  }
+
   window.initAdminShell = function initAdminShell(user) {
     renderSidebar(activeKey, user);
     ensureMobileChrome();
+    if (user) void loadUnsignedContractsBanner();
   };
 })();

@@ -1,6 +1,7 @@
 const express = require('express');
 const { db } = require('../lib/db');
 const { requireAuth, requireAdmin, getUserProjects, canAccessProject } = require('../lib/auth');
+const { sha256Hex, generateSigningToken, isDocumentExpired } = require('../lib/documents');
 
 const router = express.Router();
 
@@ -435,6 +436,55 @@ router.post('/projects/:slug/tickets', requireAuth, (req, res) => {
     status: 'coming_soon',
     message: 'Work request tickets are coming soon. For urgent changes right now, email phil@brivoson.com.',
   });
+});
+
+// GET /api/portal/pending-signatures — unsigned contracts waiting on the logged-in user (admins & customers).
+router.get('/pending-signatures', requireAuth, (req, res) => {
+  const email = String(req.user?.email || '').trim().toLowerCase();
+  const username = String(req.user?.username || '').trim().toLowerCase();
+  if (!email && !username) return res.json([]);
+
+  const rows = db
+    .prepare(
+      `SELECT d.id AS document_id, d.doc_key, d.title, d.source_task_key, d.expires_at, d.sent_at,
+              s.id AS signer_id, s.signer_key, s.name AS signer_name, s.email AS signer_email
+       FROM document_signers s
+       JOIN documents d ON d.id = s.document_id
+       WHERE d.status = 'pending'
+         AND s.status NOT IN ('signed', 'declined')
+         AND ((? != '' AND LOWER(s.email) = ?) OR (? != '' AND LOWER(s.signer_key) = ?))
+       ORDER BY d.sent_at DESC, d.id DESC`
+    )
+    .all(email, email, username, username)
+    .filter((r) => !isDocumentExpired(r));
+
+  res.json(rows);
+});
+
+// POST /api/portal/pending-signatures/:docId/open — issue a fresh signing link for the logged-in user.
+router.post('/pending-signatures/:docId/open', requireAuth, (req, res) => {
+  const email = String(req.user?.email || '').trim().toLowerCase();
+  const username = String(req.user?.username || '').trim().toLowerCase();
+  const docId = Number(req.params.docId);
+  if (!Number.isInteger(docId) || docId <= 0) return res.status(400).json({ error: 'invalid document id' });
+
+  const row = db
+    .prepare(
+      `SELECT d.id AS document_id, d.status, d.expires_at, s.id AS signer_id, s.status AS signer_status
+       FROM document_signers s
+       JOIN documents d ON d.id = s.document_id
+       WHERE d.id = ?
+         AND ((? != '' AND LOWER(s.email) = ?) OR (? != '' AND LOWER(s.signer_key) = ?))`
+    )
+    .get(docId, email, email, username, username);
+
+  if (!row || row.status !== 'pending') return res.status(404).json({ error: 'Pending contract not found for your account.' });
+  if (isDocumentExpired(row)) return res.status(410).json({ error: 'This contract has expired.' });
+  if (row.signer_status === 'signed') return res.status(409).json({ error: 'You have already signed this contract.' });
+
+  const rawToken = generateSigningToken();
+  db.prepare('UPDATE document_signers SET token_hash = ? WHERE id = ?').run(sha256Hex(rawToken), row.signer_id);
+  res.json({ signing_path: `/sign/${rawToken}` });
 });
 
 module.exports = router;

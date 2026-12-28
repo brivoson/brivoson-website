@@ -370,8 +370,9 @@
       return { el, h, isStandalone, isCertSub, isHeading };
     });
 
-    const PAGE1_BUDGET = 820;
-    const NEXT_BUDGET = 890;
+    // Exact US Letter 792pt (1056px @ 96 DPI) body height budgets matching lib/documentPdf.js
+    const PAGE1_BUDGET = 865;
+    const NEXT_BUDGET = 910;
 
     const pages = [[]];
     let usedH = 0;

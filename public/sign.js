@@ -168,6 +168,7 @@
       ? `<div id="sign-guide-bar" class="guide-bar">
           <div id="guide-status" style="font-size:0.88rem;">Loading required fields…</div>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <a class="btn btn-sm" href="${esc(pdfViewUrl)}" target="_blank" rel="noopener noreferrer">View PDF</a>
             ${taskHref ? `<a class="btn btn-sm" href="${esc(taskHref)}">← Task ${esc(doc.source_task_key)}</a>` : ''}
             <button type="button" class="btn btn-sm btn-primary" id="guide-next-btn">Next Required Field →</button>
           </div>
@@ -299,14 +300,35 @@
         </div>`;
     }
 
+    const shortHash = (doc.content_sha256 || '').slice(0, 12) || 'PENDING';
     root.innerHTML = `
       <div style="margin-bottom:14px;">
         <h1 style="margin:0 0 8px;">${esc(doc.title)}</h1>
         <div class="signer-chips">${chipsHtml}</div>
       </div>
       ${guideBarHtml}
-      <article class="card sign-doc-card" id="sign-doc-article">
-        ${renderMarkdown(doc.content_md, signers, signer.signer_key, canEdit)}
+      <article class="sign-paper-sheet" id="sign-doc-article">
+        <div class="paper-top-bar"></div>
+        <div class="paper-letterhead">
+          <div class="paper-brand">
+            <img src="/favicon.svg" alt="Brivoson LLC" width="32" height="32" />
+            <div>
+              <div class="paper-brand-name">BRIVOSON LLC</div>
+              <div class="paper-brand-sub">TEXAS LIMITED LIABILITY COMPANY &bull; BRIVOSON.COM</div>
+            </div>
+          </div>
+          <div class="paper-meta">
+            <div>DOCUMENT ${esc(doc.doc_key)}</div>
+            <div class="paper-meta-status${doc.status === 'completed' ? ' completed' : ''}">STATUS: ${esc(String(doc.status || 'pending').toUpperCase())}</div>
+          </div>
+        </div>
+        <div class="paper-body">
+          ${renderMarkdown(doc.content_md, signers, signer.signer_key, canEdit)}
+        </div>
+        <div class="paper-footer">
+          <span>Brivoson LLC &bull; brivoson.com &nbsp;|&nbsp; Envelope: ${esc(doc.doc_key)} &nbsp;|&nbsp; Hash: ${esc(shortHash)}</span>
+          <span>ESIGN Act &amp; Texas UETA Electronic Record</span>
+        </div>
       </article>
       ${actionPanel}
     `;

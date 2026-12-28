@@ -90,11 +90,83 @@
     },
   };
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () {
-      syncButtons(getTheme());
-    });
-  } else {
+  // Suppress password manager autofill icons (LastPass, 1Password, Bitwarden, Dashlane)
+  // on non-auth inputs site-wide, while leaving /login and password fields untouched.
+  var SKIP_INPUT_TYPES = {
+    password: 1,
+    hidden: 1,
+    checkbox: 1,
+    radio: 1,
+    file: 1,
+    submit: 1,
+    button: 1,
+    reset: 1,
+    image: 1,
+  };
+  var AUTH_AUTOCOMPLETE = {
+    username: 1,
+    'current-password': 1,
+    'new-password': 1,
+    'one-time-code': 1,
+  };
+
+  function markNoAutofill(el) {
+    if (!el || el.nodeType !== 1) return;
+    var tag = el.tagName;
+    if (tag !== 'INPUT' && tag !== 'TEXTAREA') return;
+    if (el.dataset && el.dataset.allowPwAutofill === 'true') return;
+    if (tag === 'INPUT') {
+      var type = (el.getAttribute('type') || 'text').toLowerCase();
+      if (SKIP_INPUT_TYPES[type]) return;
+    }
+    var ac = (el.getAttribute('autocomplete') || '').toLowerCase();
+    if (AUTH_AUTOCOMPLETE[ac]) return;
+    if (el.form && el.form.querySelector('input[type="password"]')) return;
+
+    if (!el.hasAttribute('data-lpignore')) el.setAttribute('data-lpignore', 'true');
+    if (!el.hasAttribute('data-1p-ignore')) el.setAttribute('data-1p-ignore', 'true');
+    if (!el.hasAttribute('data-bwignore')) el.setAttribute('data-bwignore', 'true');
+    if (!el.hasAttribute('data-form-type')) el.setAttribute('data-form-type', 'other');
+    if (!ac) el.setAttribute('autocomplete', 'off');
+  }
+
+  function scanNoAutofill(root) {
+    if (!root || !root.querySelectorAll) return;
+    if (root.nodeType === 1 && (root.tagName === 'INPUT' || root.tagName === 'TEXTAREA')) {
+      markNoAutofill(root);
+    }
+    var fields = root.querySelectorAll('input, textarea');
+    for (var i = 0; i < fields.length; i++) {
+      markNoAutofill(fields[i]);
+    }
+  }
+
+  function initNoAutofill() {
+    var path = (window.location && window.location.pathname) || '';
+    if (path === '/login' || path.indexOf('/login/') === 0) return;
+    scanNoAutofill(document);
+    if (typeof MutationObserver !== 'undefined' && document.body) {
+      var obs = new MutationObserver(function (mutations) {
+        for (var i = 0; i < mutations.length; i++) {
+          var added = mutations[i].addedNodes;
+          for (var j = 0; j < added.length; j++) {
+            var n = added[j];
+            if (n && n.nodeType === 1) scanNoAutofill(n);
+          }
+        }
+      });
+      obs.observe(document.body, { childList: true, subtree: true });
+    }
+  }
+
+  function onReady() {
     syncButtons(getTheme());
+    initNoAutofill();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', onReady);
+  } else {
+    onReady();
   }
 })();

@@ -555,6 +555,46 @@ function selectProject(slug) {
   applyAdminChrome();
   loadAnalytics();
   loadProjectWiki();
+  loadAiUsage();
+}
+
+async function loadAiUsage() {
+  const card = $('#ai-credits-card');
+  if (!card || !currentProject) return;
+  try {
+    const data = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/ai-usage`);
+    if (!data || !data.configured || !data.account) {
+      card.classList.add('hidden');
+      return;
+    }
+    const a = data.account;
+    const fmt = (n) => Number(n || 0).toLocaleString('en-US');
+    $('#ai-tier-badge').textContent = `${String(a.tier || 'pro').toUpperCase()} PLAN`;
+    $('#ai-monthly-remaining').textContent = `${fmt(a.monthly_credits_remaining)} cr`;
+    $('#ai-monthly-meta').textContent = `${fmt(a.monthly_credits_used)} used of ${fmt(a.monthly_credit_allowance)} monthly credits`;
+    $('#ai-topup-balance').textContent = `${fmt(a.topup_credits_balance)} cr`;
+    $('#ai-billing-status').textContent = String(a.billing_status || 'active').replace(/_/g, ' ').toUpperCase();
+
+    const botsWrap = $('#ai-bots-breakdown');
+    if (Array.isArray(data.bots) && data.bots.length) {
+      botsWrap.innerHTML =
+        '<div class="kpi-label" style="margin-bottom:6px;">Active Assistants This Month</div>' +
+        data.bots
+          .map(
+            (b) =>
+              `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--border,rgba(148,163,184,0.2));font-size:0.88rem;">
+                <span><strong>${esc(b.name)}</strong> <span class="muted">(${esc(b.model_id)})</span></span>
+                <span class="muted">${fmt(b.month_credits)} cr · ${fmt(b.month_messages)} msgs</span>
+              </div>`
+          )
+          .join('');
+    } else {
+      botsWrap.innerHTML = '';
+    }
+    card.classList.remove('hidden');
+  } catch {
+    card.classList.add('hidden');
+  }
 }
 
 $('#project-switcher').addEventListener('change', (e) => {

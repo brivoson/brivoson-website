@@ -14,11 +14,28 @@
     .mono { font-family: 'JetBrains Mono', monospace; font-size: 0.82rem; }
     .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 600; background: rgba(99,102,241,0.12); }
     .pill-on { background: rgba(16,185,129,0.16); color: #059669; }
-    .pill-off { background: rgba(148,163,184,0.2); opacity: 0.8; }
+    .pill-warn { background: rgba(245,158,11,0.18); color: #b45309; }
+    .pill-danger { background: rgba(239,68,68,0.16); color: #dc2626; }
+    .pill-off { background: rgba(148,163,184,0.2); opacity: 0.85; }
     [data-theme="dark"] .pill-on { color: #34d399; }
+    [data-theme="dark"] .pill-warn { color: #fbbf24; }
+    [data-theme="dark"] .pill-danger { color: #f87171; }
     .skill-card { border: 1px solid var(--border, rgba(148,163,184,0.28)); border-radius: 10px; padding: 12px; margin-bottom: 12px; }
     .code-snippet { padding: 10px 12px; border-radius: 8px; background: rgba(15,23,42,0.06); font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; white-space: pre-wrap; overflow-x: auto; }
     [data-theme="dark"] .code-snippet { background: rgba(255,255,255,0.08); }
+    .customer-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .customer-bar-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex: 1; min-width: 240px; }
+    .customer-bar select { min-width: 260px; max-width: 420px; }
+    .acct-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-top: 14px; }
+    .acct-stat { border: 1px solid var(--border, rgba(148,163,184,0.24)); border-radius: 10px; padding: 10px 12px; }
+    .acct-stat-label { font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.04em; opacity: 0.7; margin-bottom: 4px; }
+    .acct-stat-val { font-size: 1.05rem; font-weight: 700; }
+    .progress-track { height: 7px; border-radius: 999px; background: rgba(148,163,184,0.22); overflow: hidden; margin-top: 6px; }
+    .progress-fill { height: 100%; border-radius: 999px; background: #10b981; transition: width 0.2s ease; }
+    .progress-fill.warn { background: #f59e0b; }
+    .progress-fill.danger { background: #ef4444; }
+    .acct-notes-box { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--border, rgba(148,163,184,0.22)); }
+    .key-notes { font-size: 0.8rem; max-width: 340px; white-space: pre-wrap; line-height: 1.35; }
   </style>
 </head>
 <body>
@@ -42,11 +59,12 @@
           <div>
             <h1 style="margin-bottom:4px;">Customer Chatbots</h1>
             <p class="muted" style="margin:0;">
-              Attach AI chatbots to customer websites, choose models, and configure custom skills (Tekmetric, Lead Capture).
+              Manage per-customer AI credit accounts (5× model), configure bots &amp; skills, and store encrypted LLM provider keys.
               Issue site API keys in <a href="/portal/admin/tokens">API Tokens</a> (Project Token → <code class="mono">chat:widget</code>).
             </p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="new-account-btn" class="btn btn-sm">+ New Customer Account</button>
             <button type="button" id="new-provider-btn" class="btn btn-sm">+ Add LLM Key</button>
             <button type="button" id="new-bot-btn" class="btn btn-sm btn-primary">+ New Chatbot</button>
           </div>
@@ -54,15 +72,72 @@
 
         <div id="cb-msg" class="banner hidden"></div>
 
-        <!-- Customer Chatbots Table -->
+        <!-- Customer Account Switcher & Summary -->
         <section class="card">
-          <h2 style="margin-top:0;">Configured Website Chatbots</h2>
+          <div class="customer-bar">
+            <div class="customer-bar-left">
+              <label for="customer-select" style="font-weight:700;margin:0;white-space:nowrap;">Customer Account</label>
+              <select id="customer-select" aria-label="Select customer chatbot account">
+                <option value="">Loading customers…</option>
+              </select>
+            </div>
+            <div id="account-actions" class="hidden" style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="toggle-status-btn" class="btn btn-sm">Pause Account</button>
+              <button type="button" id="adjust-credits-btn" class="btn btn-sm">+ Credits</button>
+              <button type="button" id="edit-account-btn" class="btn btn-sm">Edit Account</button>
+            </div>
+          </div>
+
+          <div id="no-accounts-empty" class="muted hidden" style="margin-top:12px;">
+            No customer chatbot accounts created yet. Click <strong>+ New Customer Account</strong> above to set up a customer (such as Brivoson or Salas).
+          </div>
+
+          <div id="account-detail" class="hidden">
+            <div class="acct-stats">
+              <div class="acct-stat">
+                <div class="acct-stat-label">Plan &amp; Status</div>
+                <div class="acct-stat-val" id="acc-tier-status">—</div>
+                <div class="muted" style="font-size:0.76rem;margin-top:3px;" id="acc-markup-policy">—</div>
+              </div>
+              <div class="acct-stat">
+                <div class="acct-stat-label">Monthly AI Credits</div>
+                <div class="acct-stat-val mono" id="acc-monthly-credits">—</div>
+                <div class="progress-track"><div class="progress-fill" id="acc-progress-fill" style="width:0%;"></div></div>
+              </div>
+              <div class="acct-stat">
+                <div class="acct-stat-label">Top-Up Balance</div>
+                <div class="acct-stat-val mono" id="acc-topup-credits">—</div>
+                <div class="muted" style="font-size:0.76rem;margin-top:3px;">Non-expiring reserve</div>
+              </div>
+              <div class="acct-stat">
+                <div class="acct-stat-label">Default LLM Key</div>
+                <div class="acct-stat-val" style="font-size:0.92rem;" id="acc-default-key">—</div>
+                <div class="muted" style="font-size:0.76rem;margin-top:3px;" id="acc-domain">—</div>
+              </div>
+            </div>
+
+            <div class="acct-notes-box">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+                <label for="acc-notes-input" style="font-weight:600;font-size:0.86rem;margin:0;">Customer Chatbot Notes</label>
+                <button type="button" id="save-acc-notes-btn" class="btn btn-sm">Save Notes</button>
+              </div>
+              <textarea id="acc-notes-input" rows="2" placeholder="Account-specific chatbot notes, custom skills, billing reminders, or prompt guidelines…"></textarea>
+            </div>
+          </div>
+        </section>
+
+        <!-- Filtered Customer Chatbots Table -->
+        <section class="card" style="margin-top:18px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+            <h2 style="margin:0;" id="bots-heading">Configured Chatbots</h2>
+            <span class="muted" style="font-size:0.82rem;" id="bots-subhead">Showing chatbots for the selected customer account</span>
+          </div>
           <div class="table-wrap">
             <table class="data-table" id="bots-table">
               <thead>
                 <tr>
-                  <th>Chatbot / Project</th>
-                  <th>Model</th>
+                  <th>Chatbot</th>
+                  <th>Model &amp; Key</th>
                   <th>Skills</th>
                   <th>Monthly Usage</th>
                   <th>Status</th>
@@ -70,7 +145,7 @@
                 </tr>
               </thead>
               <tbody>
-                <tr><td colspan="6" class="muted">Loading chatbots…</td></tr>
+                <tr><td colspan="6" class="muted">Select a customer account above.</td></tr>
               </tbody>
             </table>
           </div>
@@ -81,16 +156,16 @@
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
             <div>
               <h2 style="margin:0 0 2px;">Encrypted LLM Provider Keys</h2>
-              <div class="muted" style="font-size:0.84rem;">Encrypted at rest (AES-256-GCM). Write-only — raw keys are never returned to browsers.</div>
+              <div class="muted" style="font-size:0.84rem;">Encrypted at rest (AES-256-GCM). Write-only — raw keys are never returned to browsers. Use Notes to track owner, expiry, and spend limits.</div>
             </div>
           </div>
           <div class="table-wrap">
             <table class="data-table" id="providers-table">
               <thead>
-                <tr><th>Label</th><th>Provider</th><th>Key Hint</th><th></th></tr>
+                <tr><th>Label</th><th>Provider</th><th>Key Hint</th><th>Notes &amp; Limits</th><th></th></tr>
               </thead>
               <tbody>
-                <tr><td colspan="4" class="muted">Loading provider keys…</td></tr>
+                <tr><td colspan="5" class="muted">Loading provider keys…</td></tr>
               </tbody>
             </table>
           </div>
@@ -101,46 +176,172 @@
           <h2 style="margin-top:0;">Website Integration Endpoint</h2>
           <p class="muted" style="margin-top:0;">
             Create a <strong>Project Token</strong> with scope <code class="mono">chat:widget</code> at
-            <a href="/portal/admin/tokens">/portal/admin/tokens</a> (with optional Origin lock), then call from the customer site's backend:
+            <a href="/portal/admin/tokens">/portal/admin/tokens</a> (with optional Origin lock), then call from the customer site's backend.
+            For <strong>brivoson.com</strong> itself, any active chatbot under the <code class="mono">brivoson</code> account automatically powers the front-page chat widget.
           </p>
           <pre class="code-snippet">POST https://brivoson.com/api/chatbots/v1/message
 Authorization: Bearer bv_prj_YOUR_PROJECT_TOKEN
 Content-Type: application/json
 
-{ "content": "What are your hours?", "conversationId": "optional-existing-id" }</pre>
+{ "content": "What are your hours?", "conversationId": "optional-existing-id", "botSlug": "optional-bot-slug" }</pre>
         </section>
       </main>
     </div>
   </div>
 
-  <!-- Add Provider Key Modal -->
+  <!-- Add / Edit Provider Key Modal -->
   <div id="provider-modal" class="modal-backdrop hidden">
-    <div class="modal-box" style="max-width:460px;">
+    <div class="modal-box" style="max-width:500px;">
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
-        <h2 style="margin:0;">Add LLM Provider Key</h2>
+        <h2 style="margin:0;" id="pm-heading">Add LLM Provider Key</h2>
         <button type="button" class="btn btn-sm" id="pm-close">✕</button>
       </div>
       <form id="provider-form">
+        <input type="hidden" id="pm-id" />
         <div class="field">
           <label for="pm-label">Label</label>
-          <input id="pm-label" type="text" required placeholder="e.g. Brivoson OpenRouter Production" />
+          <input id="pm-label" type="text" required placeholder="e.g. Brivoson OpenRouter Master" />
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="pm-provider">Provider</label>
+            <select id="pm-provider">
+              <option value="openrouter">OpenRouter</option>
+              <option value="openai">OpenAI</option>
+              <option value="anthropic">Anthropic</option>
+              <option value="gemini">Google Gemini</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="pm-limit">Spend Limit (USD, optional)</label>
+            <input id="pm-limit" type="number" step="0.01" min="0" placeholder="e.g. 1000" />
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="pm-key">API Key</label>
+            <input id="pm-key" type="password" placeholder="sk-..." />
+          </div>
+          <div class="field">
+            <label for="pm-expires">Expiration Date (optional)</label>
+            <input id="pm-expires" type="date" />
+          </div>
         </div>
         <div class="field">
-          <label for="pm-provider">Provider</label>
-          <select id="pm-provider">
-            <option value="openrouter">OpenRouter</option>
-            <option value="openai">OpenAI</option>
-            <option value="anthropic">Anthropic</option>
-            <option value="gemini">Google Gemini</option>
-          </select>
-        </div>
-        <div class="field">
-          <label for="pm-key">API Key</label>
-          <input id="pm-key" type="password" required placeholder="sk-..." />
+          <label for="pm-notes">Notes</label>
+          <textarea id="pm-notes" rows="3" placeholder="e.g. Expires after 1 year, $1k limit, created under phil@brivoson.com with Google OAuth"></textarea>
         </div>
         <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px;">
           <button type="button" class="btn" id="pm-cancel">Cancel</button>
           <button type="submit" class="btn btn-primary">Save Encrypted Key</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Create / Edit Customer Account Modal -->
+  <div id="account-modal" class="modal-backdrop hidden">
+    <div class="modal-box" style="max-width:580px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <h2 style="margin:0;" id="am-heading">New Customer Chatbot Account</h2>
+        <button type="button" class="btn btn-sm" id="am-close">✕</button>
+      </div>
+      <form id="account-form">
+        <input type="hidden" id="am-mode" value="create" />
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="am-project">Customer Project</label>
+            <select id="am-project" required></select>
+          </div>
+          <div class="field">
+            <label for="am-tier">Plan Tier</label>
+            <select id="am-tier">
+              <option value="starter">Starter ($49/mo · 4,900 cr)</option>
+              <option value="pro" selected>Pro ($99/mo · 10,000 cr)</option>
+              <option value="business">Business ($199/mo · 20,000 cr)</option>
+              <option value="scale">Scale ($349/mo · 35,000 cr)</option>
+              <option value="custom">Custom</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="am-provider">Default Master LLM Key</label>
+            <select id="am-provider"><option value="">— None —</option></select>
+          </div>
+          <div class="field">
+            <label for="am-status">Billing Status</label>
+            <select id="am-status">
+              <option value="active">Active</option>
+              <option value="past_due">Past Due (Grace Period)</option>
+              <option value="paused">Paused (API Blocked)</option>
+              <option value="suspended">Suspended (Unpaid Cutoff)</option>
+            </select>
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="am-allowance">Monthly Credit Allowance (1 cr = $0.01 retail)</label>
+            <input id="am-allowance" type="number" min="0" value="10000" />
+          </div>
+          <div class="field">
+            <label for="am-markup">Markup Multiplier (e.g. 5 = 5× / 80% margin)</label>
+            <input id="am-markup" type="number" step="0.5" min="1" value="5" />
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="am-overage">Overage Policy</label>
+            <select id="am-overage">
+              <option value="use_topup_then_stop">Use Top-Up Balance, Then Stop</option>
+              <option value="fallback_model">Downgrade to Fallback Model</option>
+              <option value="hard_stop">Hard Stop at 0 Monthly Credits</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="am-fallback">Fallback Model ID</label>
+            <input id="am-fallback" type="text" value="google/gemini-2.5-flash-lite" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="am-notes">Customer Chatbot Notes</label>
+          <textarea id="am-notes" rows="3" placeholder="Notes about this customer's bots, integrations, or billing arrangement…"></textarea>
+        </div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px;">
+          <button type="button" class="btn" id="am-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Customer Account</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Adjust Credits Modal -->
+  <div id="credits-modal" class="modal-backdrop hidden">
+    <div class="modal-box" style="max-width:440px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <h2 style="margin:0;" id="cm-heading">Adjust AI Credits</h2>
+        <button type="button" class="btn btn-sm" id="cm-close">✕</button>
+      </div>
+      <form id="credits-form">
+        <div class="field">
+          <label for="cm-action">Action</label>
+          <select id="cm-action">
+            <option value="topup_purchase">Add Top-Up Credits (Non-Expiring)</option>
+            <option value="adjust">Manual Adjustment (+/- Credits)</option>
+            <option value="monthly_reset">Reset Monthly Usage Counter to 0</option>
+          </select>
+        </div>
+        <div class="field" id="cm-delta-wrap">
+          <label for="cm-delta">Credits (e.g. 2500 = $25 pack)</label>
+          <input id="cm-delta" type="number" value="2500" />
+        </div>
+        <div class="field">
+          <label for="cm-note">Ledger Note</label>
+          <input id="cm-note" type="text" placeholder="e.g. $25 top-up pack or promo credit" />
+        </div>
+        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:14px;">
+          <button type="button" class="btn" id="cm-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary">Apply Credits</button>
         </div>
       </form>
     </div>
@@ -167,8 +368,8 @@ Content-Type: application/json
         </div>
         <div class="form-grid-2">
           <div class="field">
-            <label for="bm-provider">LLM Provider Key</label>
-            <select id="bm-provider"><option value="">— Select key —</option></select>
+            <label for="bm-provider">LLM Provider Key (optional override)</label>
+            <select id="bm-provider"><option value="">— Inherit Customer Account Default Key —</option></select>
           </div>
           <div class="field">
             <label for="bm-model">Model ID</label>
@@ -177,7 +378,7 @@ Content-Type: application/json
         </div>
         <div class="form-grid-2">
           <div class="field">
-            <label for="bm-limit">Monthly Message Cap</label>
+            <label for="bm-limit">Monthly Message Cap (0 = unlimited)</label>
             <input id="bm-limit" type="number" min="0" value="2000" />
           </div>
           <div class="field" style="display:flex;flex-direction:column;justify-content:center;gap:8px;padding-top:18px;">

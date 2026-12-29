@@ -417,6 +417,61 @@ router.post('/projects/:slug/billing/portal-session', requireAuth, (req, res) =>
   });
 });
 
+// GET /api/portal/projects/:slug/ai-usage — customer-facing AI credit balance & per-bot monthly usage.
+router.get('/projects/:slug/ai-usage', requireAuth, (req, res) => {
+  const project = canAccessProject(req.user, req.params.slug);
+  if (!project) return res.status(403).json({ error: 'you do not have access to this project' });
+
+  const acc = db.prepare('SELECT * FROM chatbot_accounts WHERE project_slug = ?').get(project.slug);
+  if (!acc) {
+    return res.json({ configured: false, account: null, bots: [], recent_ledger: [] });
+  }
+
+  const allowance = Number(acc.monthly_credit_allowance || 0);
+  const used = Number(acc.monthly_credits_used || 0);
+  const monthlyRemaining = Math.max(0, allowance - used);
+  const topup = Number(acc.topup_credits_balance || 0);
+
+  const bots = db
+    .prepare(
+      `SELECT b.id, b.slug, b.name, b.model_id, b.enabled,
+              (SELECT COUNT(*) FROM chatbot_messages m
+               WHERE m.chatbot_id = b.id AND m.role = 'user' AND m.created_at >= datetime('now', 'start of month')) AS month_messages,
+              (SELECT COALESCE(SUM(m.credits_charged), 0) FROM chatbot_messages m
+               WHERE m.chatbot_id = b.id AND m.role = 'assistant' AND m.created_at >= datetime('now', 'start of month')) AS month_credits
+       FROM chatbots b
+       WHERE b.project_slug = ?
+       ORDER BY b.name COLLATE NOCASE`
+    )
+    .all(project.slug)
+    .map((b) => ({ ...b, enabled: Boolean(b.enabled) }));
+
+  const recentLedger = db
+    .prepare(
+      `SELECT id, event_type, delta_credits, bucket, note, created_at
+       FROM chatbot_credit_ledger
+       WHERE project_slug = ?
+       ORDER BY id DESC LIMIT 15`
+    )
+    .all(project.slug);
+
+  res.json({
+    configured: true,
+    account: {
+      tier: acc.tier,
+      billing_status: acc.billing_status,
+      monthly_credit_allowance: allowance,
+      monthly_credits_used: used,
+      monthly_credits_remaining: monthlyRemaining,
+      topup_credits_balance: topup,
+      total_credits_remaining: monthlyRemaining + topup,
+      overage_policy: acc.overage_policy,
+    },
+    bots,
+    recent_ledger: recentLedger,
+  });
+});
+
 // --- Stubbed Work Request Tickets ---
 router.get('/projects/:slug/tickets', requireAuth, (req, res) => {
   const project = canAccessProject(req.user, req.params.slug);

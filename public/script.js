@@ -253,6 +253,24 @@ function initChatWidget() {
     setDrawerOpen(!drawer.classList.contains('is-open'));
   });
 
+  document.querySelectorAll('[data-open-chat]').forEach((el) => {
+    el.addEventListener('click', (e) => {
+      e.preventDefault();
+      setDrawerOpen(true);
+    });
+  });
+
+  // Detect whether a native Brivoson front-page chatbot is configured.
+  fetch('/api/chat/status')
+    .then((r) => (r.ok ? r.json() : null))
+    .then((status) => {
+      if (status && status.mode === 'native' && status.botName) {
+        const titleEl = drawer.querySelector('.chat-drawer__title');
+        if (titleEl) titleEl.textContent = status.botName;
+      }
+    })
+    .catch(() => {});
+
   closeBtn?.addEventListener('click', () => setDrawerOpen(false));
 
   resetBtn?.addEventListener('click', async () => {

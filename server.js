@@ -7,6 +7,8 @@ const cookieParser = require('cookie-parser');
 const nodemailer = require('nodemailer');
 
 const config = require('./config');
+const { db } = require('./lib/db');
+const { runChatbotTurn } = require('./lib/chatbotRunner');
 const { sessionUserFromReq, requireAuth } = require('./lib/auth');
 const { getUserGroups, getUserPermissions } = require('./lib/tokens');
 const authRoutes = require('./routes/auth');
@@ -438,17 +440,44 @@ function createApp(overrides = {}) {
     });
   }
 
+  // Helper: find active native chatbot configured for brivoson.com (project_slug = 'brivoson') with a valid provider key.
+  function findNativeFrontPageBot() {
+    return (
+      db
+        .prepare(
+          `SELECT b.*
+           FROM chatbots b
+           LEFT JOIN chatbot_accounts a ON a.project_slug = b.project_slug
+           WHERE b.project_slug = 'brivoson'
+             AND b.enabled = 1
+             AND COALESCE(b.provider_secret_id, a.default_provider_secret_id) IS NOT NULL
+           ORDER BY b.id ASC LIMIT 1`
+        )
+        .get() || null
+    );
+  }
+
+  // GET /api/chat/status — lets the front-page widget detect whether native Brivoson AI chat is active.
+  app.get('/api/chat/status', (_req, res) => {
+    const nativeBot = findNativeFrontPageBot();
+    if (nativeBot) {
+      return res.json({ configured: true, mode: 'native', botSlug: nativeBot.slug, botName: nativeBot.name });
+    }
+    if (cfg.chatBotToken) {
+      return res.json({ configured: true, mode: 'external' });
+    }
+    res.json({ configured: false, mode: 'demo' });
+  });
+
   // POST /api/chat/reset — clear the visitor's current conversation cookie.
   app.post('/api/chat/reset', (req, res) => {
     res.clearCookie(CONV_COOKIE, { path: '/' });
     res.json({ ok: true });
   });
 
-  // POST /api/chat/message — server-side proxy to Chat Hub's /api/external/*.
+  // POST /api/chat/message — runs native Brivoson chatbot (project_slug='brivoson') when configured,
+  // otherwise falls back to legacy external Chat Hub proxy.
   app.post('/api/chat/message', async (req, res) => {
-    if (!cfg.chatBotToken) {
-      return res.status(503).json({ error: 'chat_unconfigured' });
-    }
     if (!chatLimiter(clientIp(req))) {
       return res.status(429).json({ error: 'Please wait a moment before sending another message.' });
     }
@@ -457,6 +486,70 @@ function createApp(overrides = {}) {
     if (!content) return res.status(400).json({ error: 'Message is required.' });
     if (content.length > MAX_CHAT_LEN) {
       return res.status(400).json({ error: `Message must be under ${MAX_CHAT_LEN} characters.` });
+    }
+
+    // 1. Prefer native Customer Chatbot configured under project_slug = 'brivoson'
+    const nativeBot = findNativeFrontPageBot();
+    if (nativeBot) {
+      let convPublicId = verifySignedValue(req.cookies?.[CONV_COOKIE], cfg.cookieSecret);
+      let conv = convPublicId
+        ? db
+            .prepare('SELECT id, public_id FROM chatbot_conversations WHERE public_id = ? AND chatbot_id = ?')
+            .get(convPublicId, nativeBot.id)
+        : null;
+      let startedNewChat = false;
+
+      if (!conv) {
+        const publicId = crypto.randomBytes(16).toString('base64url');
+        const info = db
+          .prepare('INSERT INTO chatbot_conversations (public_id, chatbot_id, visitor_ip) VALUES (?, ?, ?)')
+          .run(publicId, nativeBot.id, clientIp(req));
+        conv = { id: info.lastInsertRowid, public_id: publicId };
+        startedNewChat = true;
+      }
+
+      try {
+        const result = await runChatbotTurn({
+          chatbot: nativeBot,
+          conversationId: conv.id,
+          userMessage: content,
+          fetchFn,
+        });
+
+        if (startedNewChat) {
+          setConvCookie(res, conv.public_id);
+          const referer = req.get('referer');
+          const fields = [
+            { name: "Visitor's First Message", value: truncateText(content, 1024), inline: false },
+            { name: 'Bot Reply', value: truncateText(result.reply, 1024), inline: false },
+          ];
+          if (referer) {
+            fields.push({ name: 'Page', value: truncateText(referer, 1024), inline: false });
+          }
+          void sendDiscordEmbed(
+            cfg,
+            {
+              title: 'New Website Chat Started',
+              description: `A visitor started a chat on brivoson.com via **${nativeBot.name}**.`,
+              color: 0x10b981,
+              fields,
+              footer: { text: `Session: ${conv.public_id} • brivoson.com native chat` },
+              timestamp: new Date().toISOString(),
+            },
+            fetchFn
+          );
+        }
+
+        return res.json({ reply: result.reply, bot: nativeBot.slug, mode: 'native', tools_used: result.tools_used });
+      } catch (err) {
+        const status = err.status === 429 ? 429 : err.status === 402 ? 402 : 502;
+        return res.status(status).json({ error: err.message || 'Unable to reach assistant right now.' });
+      }
+    }
+
+    // 2. Fallback to legacy external Chat Hub proxy if configured
+    if (!cfg.chatBotToken) {
+      return res.status(503).json({ error: 'chat_unconfigured' });
     }
 
     let convId = verifySignedValue(req.cookies?.[CONV_COOKIE], cfg.cookieSecret);

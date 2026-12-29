@@ -9,6 +9,17 @@ const { SKILL_CATALOG, SKILL_BY_KEY, summarizeSkillConfig } = require('../lib/ch
 const { runChatbotTurn } = require('../lib/chatbotRunner');
 
 const VALID_PROVIDERS = ['openrouter', 'openai', 'anthropic', 'gemini'];
+const VALID_TIERS = ['starter', 'pro', 'business', 'scale', 'custom'];
+const VALID_BILLING_STATUSES = ['active', 'past_due', 'paused', 'suspended'];
+const VALID_OVERAGE_POLICIES = ['use_topup_then_stop', 'fallback_model', 'hard_stop'];
+
+const TIER_ALLOWANCES = {
+  starter: 4900,
+  pro: 10000,
+  business: 20000,
+  scale: 35000,
+  custom: 10000,
+};
 
 function slugify(str) {
   return String(str || '')
@@ -16,6 +27,20 @@ function slugify(str) {
     .toLowerCase()
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/^-+|-+$/g, '');
+}
+
+function hydrateAccount(acc) {
+  if (!acc) return null;
+  const botCount = db.prepare('SELECT COUNT(*) AS n FROM chatbots WHERE project_slug = ?').get(acc.project_slug).n;
+  const allowance = Number(acc.monthly_credit_allowance || 0);
+  const used = Number(acc.monthly_credits_used || 0);
+  const topup = Number(acc.topup_credits_balance || 0);
+  return {
+    ...acc,
+    bot_count: botCount,
+    monthly_credits_remaining: Math.max(0, allowance - used),
+    total_credits_remaining: Math.max(0, allowance - used) + topup,
+  };
 }
 
 function hydrateChatbot(bot) {
@@ -53,11 +78,21 @@ function hydrateChatbot(bot) {
     )
     .get(bot.id).n;
 
+  const monthCredits = db
+    .prepare(
+      `SELECT COALESCE(SUM(credits_charged), 0) AS credits, COALESCE(SUM(provider_cost_usd), 0) AS cost_usd
+       FROM chatbot_messages
+       WHERE chatbot_id = ? AND role = 'assistant' AND created_at >= datetime('now', 'start of month')`
+    )
+    .get(bot.id);
+
   return {
     ...bot,
     include_project_wiki: Boolean(bot.include_project_wiki),
     enabled: Boolean(bot.enabled),
     month_messages_used: monthUsage,
+    month_credits_used: Number(monthCredits?.credits || 0),
+    month_cost_usd: Number(monthCredits?.cost_usd || 0),
     skills,
   };
 }
@@ -72,13 +107,30 @@ function createAdminChatbotsRouter(cfg = {}) {
   router.get('/meta', (_req, res) => {
     const projects = db.prepare('SELECT slug, name, domain FROM portal_projects ORDER BY name COLLATE NOCASE').all();
     const providers = db
-      .prepare('SELECT id, label, provider, key_hint, created_at, updated_at FROM provider_secrets ORDER BY label COLLATE NOCASE')
+      .prepare(
+        `SELECT id, label, provider, key_hint, notes, expires_at, spend_limit_usd, created_at, updated_at
+         FROM provider_secrets ORDER BY label COLLATE NOCASE`
+      )
       .all();
+    const accounts = db
+      .prepare(
+        `SELECT a.*, p.name AS project_name, p.domain AS project_domain,
+                ps.label AS default_provider_label, ps.provider AS default_provider_type
+         FROM chatbot_accounts a
+         JOIN portal_projects p ON p.slug = a.project_slug
+         LEFT JOIN provider_secrets ps ON ps.id = a.default_provider_secret_id
+         ORDER BY p.name COLLATE NOCASE`
+      )
+      .all()
+      .map(hydrateAccount);
+
     res.json({
       projects,
       providers,
+      accounts,
       externalSecrets: listExternalSecrets(),
       providerTypes: VALID_PROVIDERS,
+      tierPresets: TIER_ALLOWANCES,
       skillCatalog: SKILL_CATALOG.map((s) => ({
         key: s.key,
         name: s.name,
@@ -92,24 +144,44 @@ function createAdminChatbotsRouter(cfg = {}) {
   router.get('/providers', (_req, res) => {
     res.json(
       db
-        .prepare('SELECT id, label, provider, key_hint, created_at, updated_at FROM provider_secrets ORDER BY label COLLATE NOCASE')
+        .prepare(
+          `SELECT id, label, provider, key_hint, notes, expires_at, spend_limit_usd, created_at, updated_at
+           FROM provider_secrets ORDER BY label COLLATE NOCASE`
+        )
         .all()
     );
   });
 
   router.post('/providers', (req, res) => {
-    const { label = '', provider = 'openrouter', api_key = '' } = req.body || {};
+    const {
+      label = '',
+      provider = 'openrouter',
+      api_key = '',
+      notes = '',
+      expires_at = '',
+      spend_limit_usd = null,
+    } = req.body || {};
     const cleanLabel = String(label || '').trim();
     const cleanKey = String(api_key || '').trim();
     if (!cleanLabel) return res.status(400).json({ error: 'label is required' });
     if (!VALID_PROVIDERS.includes(provider)) return res.status(400).json({ error: `invalid provider: ${provider}` });
     if (!cleanKey || cleanKey.length < 8) return res.status(400).json({ error: 'valid api_key is required' });
 
+    const cleanNotes = String(notes || '').trim();
+    const cleanExpires = String(expires_at || '').trim();
+    const parsedLimit =
+      spend_limit_usd !== null && spend_limit_usd !== '' && Number.isFinite(Number(spend_limit_usd))
+        ? Math.max(0, Number(spend_limit_usd))
+        : null;
+
     const encrypted = encryptSecret(cleanKey);
     const hint = maskKeyHint(cleanKey);
     const info = db
-      .prepare('INSERT INTO provider_secrets (label, provider, encrypted_key, key_hint, created_by) VALUES (?, ?, ?, ?, ?)')
-      .run(cleanLabel, provider, encrypted, hint, req.user.id);
+      .prepare(
+        `INSERT INTO provider_secrets (label, provider, encrypted_key, key_hint, notes, expires_at, spend_limit_usd, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(cleanLabel, provider, encrypted, hint, cleanNotes, cleanExpires, parsedLimit, req.user.id);
 
     logAudit(req, {
       action: 'provider_secret.create',
@@ -119,7 +191,61 @@ function createAdminChatbotsRouter(cfg = {}) {
     });
 
     res.status(201).json(
-      db.prepare('SELECT id, label, provider, key_hint, created_at, updated_at FROM provider_secrets WHERE id = ?').get(info.lastInsertRowid)
+      db
+        .prepare(
+          `SELECT id, label, provider, key_hint, notes, expires_at, spend_limit_usd, created_at, updated_at
+           FROM provider_secrets WHERE id = ?`
+        )
+        .get(info.lastInsertRowid)
+    );
+  });
+
+  router.patch('/providers/:id', (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'invalid provider id' });
+    const row = db.prepare('SELECT * FROM provider_secrets WHERE id = ?').get(id);
+    if (!row) return res.status(404).json({ error: 'provider secret not found' });
+
+    const { label, notes, expires_at, spend_limit_usd, api_key } = req.body || {};
+    const nextLabel = label !== undefined ? String(label).trim() || row.label : row.label;
+    const nextNotes = notes !== undefined ? String(notes).trim() : row.notes || '';
+    const nextExpires = expires_at !== undefined ? String(expires_at).trim() : row.expires_at || '';
+    const nextLimit =
+      spend_limit_usd !== undefined
+        ? spend_limit_usd === null || spend_limit_usd === ''
+          ? null
+          : Math.max(0, Number(spend_limit_usd) || 0)
+        : row.spend_limit_usd;
+
+    let nextEncrypted = row.encrypted_key;
+    let nextHint = row.key_hint;
+    if (api_key !== undefined && String(api_key).trim() !== '') {
+      const cleanKey = String(api_key).trim();
+      if (cleanKey.length < 8) return res.status(400).json({ error: 'valid api_key is required' });
+      nextEncrypted = encryptSecret(cleanKey);
+      nextHint = maskKeyHint(cleanKey);
+    }
+
+    db.prepare(
+      `UPDATE provider_secrets
+       SET label = ?, encrypted_key = ?, key_hint = ?, notes = ?, expires_at = ?, spend_limit_usd = ?, updated_at = datetime('now')
+       WHERE id = ?`
+    ).run(nextLabel, nextEncrypted, nextHint, nextNotes, nextExpires, nextLimit, id);
+
+    logAudit(req, {
+      action: 'provider_secret.update',
+      targetType: 'provider_secret',
+      targetId: String(id),
+      details: { label: nextLabel, rotated: nextEncrypted !== row.encrypted_key },
+    });
+
+    res.json(
+      db
+        .prepare(
+          `SELECT id, label, provider, key_hint, notes, expires_at, spend_limit_usd, created_at, updated_at
+           FROM provider_secrets WHERE id = ?`
+        )
+        .get(id)
     );
   });
 
@@ -138,17 +264,254 @@ function createAdminChatbotsRouter(cfg = {}) {
     res.status(204).end();
   });
 
-  // --- Customer Chatbots ---
-  router.get('/', (_req, res) => {
+  // --- Customer Chatbot Accounts ---
+  router.get('/accounts', (_req, res) => {
     const rows = db
       .prepare(
-        `SELECT b.*, p.name AS project_name, p.domain AS project_domain, ps.label AS provider_label, ps.provider AS provider_type
-         FROM chatbots b
-         JOIN portal_projects p ON p.slug = b.project_slug
-         LEFT JOIN provider_secrets ps ON ps.id = b.provider_secret_id
-         ORDER BY p.name COLLATE NOCASE, b.name COLLATE NOCASE`
+        `SELECT a.*, p.name AS project_name, p.domain AS project_domain,
+                ps.label AS default_provider_label, ps.provider AS default_provider_type
+         FROM chatbot_accounts a
+         JOIN portal_projects p ON p.slug = a.project_slug
+         LEFT JOIN provider_secrets ps ON ps.id = a.default_provider_secret_id
+         ORDER BY p.name COLLATE NOCASE`
       )
       .all();
+    res.json(rows.map(hydrateAccount));
+  });
+
+  router.post('/accounts', (req, res) => {
+    const {
+      project_slug = '',
+      tier = 'pro',
+      billing_status = 'active',
+      default_provider_secret_id = null,
+      markup_multiplier = 5.0,
+      monthly_credit_allowance,
+      overage_policy = 'use_topup_then_stop',
+      fallback_model_id = 'google/gemini-2.5-flash-lite',
+      notes = '',
+    } = req.body || {};
+
+    const cleanSlug = String(project_slug || '').trim();
+    const project = db.prepare('SELECT slug FROM portal_projects WHERE slug = ?').get(cleanSlug);
+    if (!project) return res.status(404).json({ error: 'project not found' });
+    if (db.prepare('SELECT 1 FROM chatbot_accounts WHERE project_slug = ?').get(cleanSlug)) {
+      return res.status(409).json({ error: `chatbot account for "${cleanSlug}" already exists` });
+    }
+    if (!VALID_TIERS.includes(tier)) return res.status(400).json({ error: `invalid tier: ${tier}` });
+    if (!VALID_BILLING_STATUSES.includes(billing_status)) {
+      return res.status(400).json({ error: `invalid billing_status: ${billing_status}` });
+    }
+    if (!VALID_OVERAGE_POLICIES.includes(overage_policy)) {
+      return res.status(400).json({ error: `invalid overage_policy: ${overage_policy}` });
+    }
+
+    const secretId = default_provider_secret_id ? Number(default_provider_secret_id) : null;
+    if (secretId && !db.prepare('SELECT 1 FROM provider_secrets WHERE id = ?').get(secretId)) {
+      return res.status(400).json({ error: 'selected default provider secret not found' });
+    }
+
+    const allowance =
+      monthly_credit_allowance !== undefined && monthly_credit_allowance !== ''
+        ? Math.max(0, Number(monthly_credit_allowance) || 0)
+        : TIER_ALLOWANCES[tier] ?? 10000;
+    const markup = Math.max(1, Number(markup_multiplier) || 5.0);
+
+    db.prepare(
+      `INSERT INTO chatbot_accounts
+        (project_slug, tier, billing_status, default_provider_secret_id, markup_multiplier,
+         monthly_credit_allowance, overage_policy, fallback_model_id, notes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      cleanSlug,
+      tier,
+      billing_status,
+      secretId,
+      markup,
+      allowance,
+      overage_policy,
+      String(fallback_model_id || 'google/gemini-2.5-flash-lite').trim(),
+      String(notes || '').trim()
+    );
+
+    logAudit(req, {
+      action: 'chatbot_account.create',
+      targetType: 'chatbot_account',
+      targetId: cleanSlug,
+      details: { tier, monthly_credit_allowance: allowance, markup_multiplier: markup },
+    });
+
+    const created = db
+      .prepare(
+        `SELECT a.*, p.name AS project_name, p.domain AS project_domain,
+                ps.label AS default_provider_label, ps.provider AS default_provider_type
+         FROM chatbot_accounts a
+         JOIN portal_projects p ON p.slug = a.project_slug
+         LEFT JOIN provider_secrets ps ON ps.id = a.default_provider_secret_id
+         WHERE a.project_slug = ?`
+      )
+      .get(cleanSlug);
+    res.status(201).json(hydrateAccount(created));
+  });
+
+  router.patch('/accounts/:projectSlug', (req, res) => {
+    const slug = String(req.params.projectSlug || '').trim();
+    const acc = db.prepare('SELECT * FROM chatbot_accounts WHERE project_slug = ?').get(slug);
+    if (!acc) return res.status(404).json({ error: 'chatbot account not found' });
+
+    const {
+      tier,
+      billing_status,
+      default_provider_secret_id,
+      markup_multiplier,
+      monthly_credit_allowance,
+      overage_policy,
+      fallback_model_id,
+      notes,
+    } = req.body || {};
+
+    if (tier !== undefined && !VALID_TIERS.includes(tier)) return res.status(400).json({ error: `invalid tier: ${tier}` });
+    if (billing_status !== undefined && !VALID_BILLING_STATUSES.includes(billing_status)) {
+      return res.status(400).json({ error: `invalid billing_status: ${billing_status}` });
+    }
+    if (overage_policy !== undefined && !VALID_OVERAGE_POLICIES.includes(overage_policy)) {
+      return res.status(400).json({ error: `invalid overage_policy: ${overage_policy}` });
+    }
+
+    const nextSecretId =
+      default_provider_secret_id !== undefined
+        ? default_provider_secret_id
+          ? Number(default_provider_secret_id)
+          : null
+        : acc.default_provider_secret_id;
+    if (nextSecretId && !db.prepare('SELECT 1 FROM provider_secrets WHERE id = ?').get(nextSecretId)) {
+      return res.status(400).json({ error: 'selected default provider secret not found' });
+    }
+
+    db.prepare(
+      `UPDATE chatbot_accounts
+       SET tier = ?, billing_status = ?, default_provider_secret_id = ?, markup_multiplier = ?,
+           monthly_credit_allowance = ?, overage_policy = ?, fallback_model_id = ?, notes = ?, updated_at = datetime('now')
+       WHERE project_slug = ?`
+    ).run(
+      tier !== undefined ? tier : acc.tier,
+      billing_status !== undefined ? billing_status : acc.billing_status,
+      nextSecretId,
+      markup_multiplier !== undefined ? Math.max(1, Number(markup_multiplier) || 5.0) : acc.markup_multiplier,
+      monthly_credit_allowance !== undefined ? Math.max(0, Number(monthly_credit_allowance) || 0) : acc.monthly_credit_allowance,
+      overage_policy !== undefined ? overage_policy : acc.overage_policy,
+      fallback_model_id !== undefined ? String(fallback_model_id).trim() || acc.fallback_model_id : acc.fallback_model_id,
+      notes !== undefined ? String(notes).trim() : acc.notes || '',
+      slug
+    );
+
+    logAudit(req, {
+      action: 'chatbot_account.update',
+      targetType: 'chatbot_account',
+      targetId: slug,
+      details: { tier: tier ?? acc.tier, billing_status: billing_status ?? acc.billing_status },
+    });
+
+    const updated = db
+      .prepare(
+        `SELECT a.*, p.name AS project_name, p.domain AS project_domain,
+                ps.label AS default_provider_label, ps.provider AS default_provider_type
+         FROM chatbot_accounts a
+         JOIN portal_projects p ON p.slug = a.project_slug
+         LEFT JOIN provider_secrets ps ON ps.id = a.default_provider_secret_id
+         WHERE a.project_slug = ?`
+      )
+      .get(slug);
+    res.json(hydrateAccount(updated));
+  });
+
+  // POST /api/portal/admin/chatbots/accounts/:projectSlug/credits — top-up, manual adjustment, or monthly reset
+  router.post('/accounts/:projectSlug/credits', (req, res) => {
+    const slug = String(req.params.projectSlug || '').trim();
+    const acc = db.prepare('SELECT * FROM chatbot_accounts WHERE project_slug = ?').get(slug);
+    if (!acc) return res.status(404).json({ error: 'chatbot account not found' });
+
+    const { action = 'adjust', bucket = 'topup', delta_credits = 0, note = '' } = req.body || {};
+    const cleanNote = String(note || '').trim();
+
+    if (action === 'monthly_reset') {
+      db.prepare("UPDATE chatbot_accounts SET monthly_credits_used = 0, updated_at = datetime('now') WHERE project_slug = ?").run(slug);
+      db.prepare(
+        `INSERT INTO chatbot_credit_ledger (project_slug, event_type, delta_credits, bucket, note)
+         VALUES (?, 'monthly_reset', ?, 'monthly', ?)`
+      ).run(slug, acc.monthly_credit_allowance, cleanNote || 'Monthly credit cycle reset');
+    } else {
+      const delta = Math.trunc(Number(delta_credits) || 0);
+      if (!delta) return res.status(400).json({ error: 'non-zero delta_credits is required' });
+      const targetBucket = bucket === 'monthly' ? 'monthly' : 'topup';
+      if (targetBucket === 'topup') {
+        db.prepare(
+          `UPDATE chatbot_accounts
+           SET topup_credits_balance = MAX(0, topup_credits_balance + ?), updated_at = datetime('now')
+           WHERE project_slug = ?`
+        ).run(delta, slug);
+      } else {
+        db.prepare(
+          `UPDATE chatbot_accounts
+           SET monthly_credits_used = MAX(0, monthly_credits_used - ?), updated_at = datetime('now')
+           WHERE project_slug = ?`
+        ).run(delta, slug);
+      }
+      const eventType = action === 'topup_purchase' ? 'topup_purchase' : 'admin_adjustment';
+      db.prepare(
+        `INSERT INTO chatbot_credit_ledger (project_slug, event_type, delta_credits, bucket, note)
+         VALUES (?, ?, ?, ?, ?)`
+      ).run(slug, eventType, delta, targetBucket, cleanNote || `Manual ${targetBucket} adjustment`);
+    }
+
+    logAudit(req, {
+      action: 'chatbot_account.credits',
+      targetType: 'chatbot_account',
+      targetId: slug,
+      details: { action, bucket, delta_credits },
+    });
+
+    const updated = db
+      .prepare(
+        `SELECT a.*, p.name AS project_name, p.domain AS project_domain,
+                ps.label AS default_provider_label, ps.provider AS default_provider_type
+         FROM chatbot_accounts a
+         JOIN portal_projects p ON p.slug = a.project_slug
+         LEFT JOIN provider_secrets ps ON ps.id = a.default_provider_secret_id
+         WHERE a.project_slug = ?`
+      )
+      .get(slug);
+    res.json(hydrateAccount(updated));
+  });
+
+  router.get('/accounts/:projectSlug/ledger', (req, res) => {
+    const slug = String(req.params.projectSlug || '').trim();
+    const rows = db
+      .prepare(
+        `SELECT l.*, b.name AS chatbot_name
+         FROM chatbot_credit_ledger l
+         LEFT JOIN chatbots b ON b.id = l.chatbot_id
+         WHERE l.project_slug = ?
+         ORDER BY l.id DESC LIMIT 50`
+      )
+      .all(slug);
+    res.json(rows);
+  });
+
+  // --- Customer Chatbots ---
+  router.get('/', (req, res) => {
+    const projectFilter = String(req.query.project || '').trim();
+    const sql = `SELECT b.*, p.name AS project_name, p.domain AS project_domain,
+                        ps.label AS provider_label, ps.provider AS provider_type,
+                        aps.label AS account_provider_label, aps.provider AS account_provider_type
+                 FROM chatbots b
+                 JOIN portal_projects p ON p.slug = b.project_slug
+                 LEFT JOIN provider_secrets ps ON ps.id = b.provider_secret_id
+                 LEFT JOIN chatbot_accounts a ON a.project_slug = b.project_slug
+                 LEFT JOIN provider_secrets aps ON aps.id = a.default_provider_secret_id
+                 ${projectFilter ? 'WHERE b.project_slug = ?' : ''}
+                 ORDER BY p.name COLLATE NOCASE, b.name COLLATE NOCASE`;
+    const rows = projectFilter ? db.prepare(sql).all(projectFilter) : db.prepare(sql).all();
     res.json(rows.map(hydrateChatbot));
   });
 
@@ -181,6 +544,12 @@ function createAdminChatbotsRouter(cfg = {}) {
       return res.status(400).json({ error: 'selected provider secret not found' });
     }
 
+    // Ensure a chatbot_account exists for this customer project so it appears in the Customer Switcher.
+    db.prepare(
+      `INSERT OR IGNORE INTO chatbot_accounts (project_slug, default_provider_secret_id)
+       VALUES (?, ?)`
+    ).run(project.slug, secretId);
+
     const info = db
       .prepare(
         `INSERT INTO chatbots
@@ -208,10 +577,14 @@ function createAdminChatbotsRouter(cfg = {}) {
 
     const created = db
       .prepare(
-        `SELECT b.*, p.name AS project_name, p.domain AS project_domain, ps.label AS provider_label, ps.provider AS provider_type
+        `SELECT b.*, p.name AS project_name, p.domain AS project_domain,
+                ps.label AS provider_label, ps.provider AS provider_type,
+                aps.label AS account_provider_label, aps.provider AS account_provider_type
          FROM chatbots b
          JOIN portal_projects p ON p.slug = b.project_slug
          LEFT JOIN provider_secrets ps ON ps.id = b.provider_secret_id
+         LEFT JOIN chatbot_accounts a ON a.project_slug = b.project_slug
+         LEFT JOIN provider_secrets aps ON aps.id = a.default_provider_secret_id
          WHERE b.id = ?`
       )
       .get(info.lastInsertRowid);
@@ -248,10 +621,14 @@ function createAdminChatbotsRouter(cfg = {}) {
 
     const updated = db
       .prepare(
-        `SELECT b.*, p.name AS project_name, p.domain AS project_domain, ps.label AS provider_label, ps.provider AS provider_type
+        `SELECT b.*, p.name AS project_name, p.domain AS project_domain,
+                ps.label AS provider_label, ps.provider AS provider_type,
+                aps.label AS account_provider_label, aps.provider AS account_provider_type
          FROM chatbots b
          JOIN portal_projects p ON p.slug = b.project_slug
          LEFT JOIN provider_secrets ps ON ps.id = b.provider_secret_id
+         LEFT JOIN chatbot_accounts a ON a.project_slug = b.project_slug
+         LEFT JOIN provider_secrets aps ON aps.id = a.default_provider_secret_id
          WHERE b.id = ?`
       )
       .get(id);

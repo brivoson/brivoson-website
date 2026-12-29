@@ -19,6 +19,7 @@ let server;
 let baseUrl;
 let adminCookie;
 let llmTurn = 0;
+let lastOpenRouterBody = null;
 
 function extractCookieValue(setCookieHeaders, name) {
   for (const h of setCookieHeaders) {
@@ -51,6 +52,7 @@ before(async () => {
     }
     if (u.includes('openrouter.ai/api/v1/chat/completions')) {
       const body = JSON.parse(opts.body);
+      lastOpenRouterBody = body;
       const hasToolResult = body.messages.some((m) => m.role === 'tool');
       const lastUser = [...body.messages].reverse().find((m) => m.role === 'user');
       const lastText = String(lastUser?.content || '');
@@ -108,6 +110,7 @@ before(async () => {
       return new Response(
         JSON.stringify({
           choices: [{ message: { content: 'All set! Here is your update.' } }],
+          usage: { prompt_tokens: 500, completion_tokens: 120, cost: 0.004 },
         }),
         { status: 200 }
       );
@@ -549,4 +552,150 @@ test('customer chatbot uses encrypted secrets, enforces project token + origin, 
 
   const leadTask = db.prepare("SELECT * FROM tasks WHERE project_slug = 'salas' AND type = 'work_request'").get();
   assert.ok(leadTask, 'expected Lead Capture skill to create a salas work_request task');
+});
+
+test('brivoson-3: provider key notes, customer accounts, 5x credit metering, throttling, portal balance & front-page native chat', async () => {
+  // 1. Create provider key with notes, expiry, and spend limit, then PATCH notes
+  const provRes = await fetch(`${baseUrl}/api/portal/admin/chatbots/providers`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', cookie: adminCookie },
+    body: JSON.stringify({
+      label: 'Brivoson Master OpenRouter',
+      provider: 'openrouter',
+      api_key: 'sk-or-v1-master-key-brivoson-3-test-key',
+      expires_at: '2027-12-29',
+      spend_limit_usd: 1000,
+      notes: 'Expires after 1 year, $1k limit, created under phil@brivoson.com with Google OAuth',
+    }),
+  });
+  assert.equal(provRes.status, 201);
+  const masterKey = await provRes.json();
+  assert.equal(masterKey.spend_limit_usd, 1000);
+  assert.equal(masterKey.expires_at, '2027-12-29');
+  assert.match(masterKey.notes, /phil@brivoson\.com/);
+
+  const patchKeyRes = await fetch(`${baseUrl}/api/portal/admin/chatbots/providers/${masterKey.id}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', cookie: adminCookie },
+    body: JSON.stringify({ notes: 'Updated note: $1k master cap, Google OAuth' }),
+  });
+  assert.equal(patchKeyRes.status, 200);
+  assert.match((await patchKeyRes.json()).notes, /Updated note/);
+
+  // 2. Create Brivoson customer chatbot account with customer notes & default master key
+  const accRes = await fetch(`${baseUrl}/api/portal/admin/chatbots/accounts`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', cookie: adminCookie },
+    body: JSON.stringify({
+      project_slug: 'brivoson',
+      tier: 'pro',
+      default_provider_secret_id: masterKey.id,
+      monthly_credit_allowance: 4,
+      markup_multiplier: 5.0,
+      overage_policy: 'use_topup_then_stop',
+      notes: 'Internal brivoson.com front-page assistant account',
+    }),
+  });
+  assert.equal(accRes.status, 201);
+  const acc = await accRes.json();
+  assert.equal(acc.monthly_credit_allowance, 4);
+  assert.equal(acc.notes, 'Internal brivoson.com front-page assistant account');
+
+  // 3. Create Brivoson front-page bot inheriting the account's default master key
+  const frontBotRes = await fetch(`${baseUrl}/api/portal/admin/chatbots`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', cookie: adminCookie },
+    body: JSON.stringify({
+      project_slug: 'brivoson',
+      name: 'Brivoson Front-Page AI',
+      provider_secret_id: null,
+      model_id: 'google/gemini-2.5-flash',
+      include_project_wiki: false,
+    }),
+  });
+  assert.equal(frontBotRes.status, 201);
+
+  // Filter chatbots by customer (?project=brivoson) returns ONLY brivoson bots
+  const filteredRes = await fetch(`${baseUrl}/api/portal/admin/chatbots?project=brivoson`, {
+    headers: { cookie: adminCookie },
+  });
+  const filteredBots = await filteredRes.json();
+  assert.equal(filteredBots.length, 1);
+  assert.equal(filteredBots[0].project_slug, 'brivoson');
+
+  // 4. Front-page /api/chat/status and /api/chat/message route natively through the brivoson bot
+  const statusRes = await fetch(`${baseUrl}/api/chat/status`);
+  const statusBody = await statusRes.json();
+  assert.equal(statusBody.configured, true);
+  assert.equal(statusBody.mode, 'native');
+  assert.equal(statusBody.botName, 'Brivoson Front-Page AI');
+
+  // Turn 1: mock cost = $0.004 -> 5x markup = $0.02 retail = 2 credits debited
+  const msg1Res = await fetch(`${baseUrl}/api/chat/message`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ content: 'Tell me about your services' }),
+  });
+  assert.equal(msg1Res.status, 200);
+  const msg1 = await msg1Res.json();
+  assert.equal(msg1.mode, 'native');
+  assert.equal(lastOpenRouterBody.user, 'brivoson');
+  assert.deepEqual(lastOpenRouterBody.usage, { include: true });
+
+  // Client Portal AI usage endpoint shows 2 used / 2 remaining
+  const usage1 = await (
+    await fetch(`${baseUrl}/api/portal/projects/brivoson/ai-usage`, { headers: { cookie: adminCookie } })
+  ).json();
+  assert.equal(usage1.configured, true);
+  assert.equal(usage1.account.monthly_credits_used, 2);
+  assert.equal(usage1.account.monthly_credits_remaining, 2);
+
+  // Turn 2: consumes remaining 2 monthly credits (4/4)
+  const msg2Res = await fetch(`${baseUrl}/api/chat/message`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ content: 'Second question' }),
+  });
+  assert.equal(msg2Res.status, 200);
+
+  // Turn 3: 0 monthly + 0 top-up -> blocked with 402
+  const msg3Res = await fetch(`${baseUrl}/api/chat/message`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ content: 'Should be blocked' }),
+  });
+  assert.equal(msg3Res.status, 402);
+
+  // Add top-up credits (+10 cr) -> Turn 4 succeeds and drains top-up bucket
+  const topupRes = await fetch(`${baseUrl}/api/portal/admin/chatbots/accounts/brivoson/credits`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', cookie: adminCookie },
+    body: JSON.stringify({ action: 'topup_purchase', bucket: 'topup', delta_credits: 10, note: 'Test top-up' }),
+  });
+  assert.equal(topupRes.status, 200);
+
+  const msg4Res = await fetch(`${baseUrl}/api/chat/message`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ content: 'Using top-up credits' }),
+  });
+  assert.equal(msg4Res.status, 200);
+
+  const usageAfterTopup = await (
+    await fetch(`${baseUrl}/api/portal/projects/brivoson/ai-usage`, { headers: { cookie: adminCookie } })
+  ).json();
+  assert.equal(usageAfterTopup.account.topup_credits_balance, 8);
+
+  // Suspend account -> immediately cut off with 402 even with top-up credits remaining
+  await fetch(`${baseUrl}/api/portal/admin/chatbots/accounts/brivoson`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', cookie: adminCookie },
+    body: JSON.stringify({ billing_status: 'suspended' }),
+  });
+  const msg5Res = await fetch(`${baseUrl}/api/chat/message`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ content: 'Unpaid account check' }),
+  });
+  assert.equal(msg5Res.status, 402);
 });

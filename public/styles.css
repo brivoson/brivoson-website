@@ -1816,6 +1816,27 @@ textarea:focus-visible {
   }
 }
 
+/* Account links: header buttons on wide screens, menu entries on phones */
+.nav-links .nav-account {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .nav-links .nav-account:not(.nav-account--primary) {
+    display: list-item;
+  }
+
+  .has-account-menu .nav-actions .btn-secondary {
+    display: none;
+  }
+}
+
+@media (max-width: 360px) {
+  .nav-links .nav-account--primary {
+    display: list-item;
+  }
+}
+
 /* ==========================================================================
    Promo Banner, Strikethrough Anchors & Care Plan Tiers
    ========================================================================== */

@@ -9,6 +9,7 @@
 document.addEventListener('DOMContentLoaded', () => {
   initMobileNav();
   initAuthNav();
+  initMobileAccountLinks();
   initFaqAccordion();
   initAuditForm();
   initChatWidget();
@@ -42,6 +43,44 @@ async function initAuthNav() {
   } catch {
     /* ignore network errors on public navbar */
   }
+}
+
+// On phones the header has no room for the account buttons, so mirror them
+// into the menu (CSS decides which copy is visible).
+function initMobileAccountLinks() {
+  const inner = document.querySelector('.navbar__inner');
+  const list = document.querySelector('.nav-links');
+  const actions = document.querySelector('.nav-actions');
+  if (!inner || !list || !actions) return;
+
+  const render = () => {
+    list.querySelectorAll('.nav-account').forEach((item) => item.remove());
+    actions.querySelectorAll('.btn').forEach((source) => {
+      const item = document.createElement('li');
+      item.className = source.classList.contains('btn-primary') ? 'nav-account nav-account--primary' : 'nav-account';
+      const link = document.createElement('a');
+      link.textContent = source.textContent;
+      link.href = source.getAttribute('href') || '#';
+      if (source.tagName === 'BUTTON') {
+        link.addEventListener('click', (event) => {
+          event.preventDefault();
+          source.click();
+        });
+      }
+      item.append(link);
+      list.append(item);
+    });
+  };
+
+  render();
+  inner.classList.add('has-account-menu');
+  // initAuthNav swaps Sign In for Portal / Sign Out after the session check.
+  new MutationObserver(render).observe(actions, {
+    childList: true,
+    subtree: true,
+    attributes: true,
+    attributeFilter: ['href'],
+  });
 }
 
 function initMobileNav() {

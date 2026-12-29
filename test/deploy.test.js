@@ -30,6 +30,25 @@ function extractCookieValue(setCookieHeaders, name) {
 before(async () => {
   const mockFetch = async (url, opts) => {
     upstreamCalls.push({ url, opts });
+    if (url.endsWith('/status')) {
+      return new Response(
+        JSON.stringify({
+          id: 'salas',
+          sha: 'aaa1111',
+          lastCommit: 'aaa1111 initial',
+          staging: {
+            id: 'salas-staging',
+            url: 'https://staging.salasmobilemechanic.com',
+            provisioned: true,
+            sha: 'bbb2222',
+            lastCommit: 'bbb2222 feat(SAL-42): staging fix',
+            aheadCount: 1,
+            aheadCommits: ['bbb2222 feat(SAL-42): staging fix (1m ago)'],
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      );
+    }
     return new Response('event: step\ndata: "git pull"\n\nevent: deployed\ndata: {}\n\n', {
       status: 200,
       headers: { 'content-type': 'text/event-stream; charset=utf-8' },
@@ -123,4 +142,36 @@ test('admin (Greg) can deploy company projects via Bearer API token without SSH,
   });
   const logs = await auditRes.json();
   assert.ok(logs.some((l) => l.action === 'deploy.trigger' && l.target_id === 'story' && l.actor_username === 'greg'));
+
+  // Staging deploy (salas-staging), status check, and production promotion
+  assert.ok(projects.some((p) => p.id === 'salas-staging' && p.env === 'staging'));
+
+  const stRes = await fetch(`${baseUrl}/api/portal/admin/deploy/salas-staging`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${gregTok.token}` },
+  });
+  assert.equal(stRes.status, 200);
+  assert.ok((await stRes.text()).includes('event: deployed'));
+
+  const statusRes = await fetch(`${baseUrl}/api/portal/admin/deploy/salas/status`, {
+    headers: { authorization: `Bearer ${gregTok.token}` },
+  });
+  assert.equal(statusRes.status, 200);
+  const statusJson = await statusRes.json();
+  assert.equal(statusJson.staging.sha, 'bbb2222');
+  assert.equal(statusJson.staging.aheadCount, 1);
+
+  const promRes = await fetch(`${baseUrl}/api/portal/admin/deploy/salas/promote`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${gregTok.token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ sha: 'bbb2222' }),
+  });
+  assert.equal(promRes.status, 200);
+  assert.ok((await promRes.text()).includes('event: deployed'));
+
+  const auditRes2 = await fetch(`${baseUrl}/api/portal/admin/tokens/audit`, {
+    headers: { cookie: superAdminCookie },
+  });
+  const logs2 = await auditRes2.json();
+  assert.ok(logs2.some((l) => l.action === 'deploy.promote' && l.target_id === 'salas' && l.actor_username === 'greg'));
 });

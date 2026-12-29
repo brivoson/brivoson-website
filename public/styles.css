@@ -1991,7 +1991,7 @@ textarea:focus-visible {
 }
 
 .hero-split h1 em {
-  font-style: italic;
+  font-style: normal;
   color: #fbbf24;
   font-weight: 600;
 }

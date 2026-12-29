@@ -102,6 +102,7 @@ function formatTask(row) {
   };
   if (row.note_count !== undefined) out.note_count = Number(row.note_count) || 0;
   if (row.attachment_count !== undefined) out.attachment_count = Number(row.attachment_count) || 0;
+  if (row.contract_status !== undefined) out.contract_status = row.contract_status || 'none';
   return out;
 }
 
@@ -413,53 +414,137 @@ router.delete('/attachments/:id', (req, res) => {
 
 // GET /api/portal/admin/tasks
 router.get('/', (req, res) => {
-  const where = ['t.deleted_at IS NULL'];
-  const params = [];
+  const baseWhere = ['t.deleted_at IS NULL'];
+  const baseParams = [];
 
   if (req.query.project) {
-    where.push('t.project_slug = ?');
-    params.push(String(req.query.project).trim().toLowerCase());
-  }
-  if (req.query.status) {
-    where.push('t.status = ?');
-    params.push(String(req.query.status).trim());
-  }
-  if (req.query.open === '1' || req.query.open === 'true') {
-    where.push("t.status != 'done'");
+    baseWhere.push('t.project_slug = ?');
+    baseParams.push(String(req.query.project).trim().toLowerCase());
   }
   if (req.query.type) {
-    where.push('t.type = ?');
-    params.push(String(req.query.type).trim());
-  }
-  if (req.query.assignee) {
-    where.push('LOWER(t.assignee) = LOWER(?)');
-    params.push(String(req.query.assignee).trim());
+    baseWhere.push('t.type = ?');
+    baseParams.push(String(req.query.type).trim());
   }
   if (req.query.client_visible === '1' || req.query.client_visible === 'true') {
-    where.push('t.client_visible = 1');
+    baseWhere.push('t.client_visible = 1');
   }
   if (req.query.q) {
     const q = `%${String(req.query.q).trim()}%`;
-    where.push('(t.task_key LIKE ? OR t.title LIKE ? OR t.description LIKE ?)');
-    params.push(q, q, q);
+    baseWhere.push('(t.task_key LIKE ? OR t.title LIKE ? OR t.description LIKE ?)');
+    baseParams.push(q, q, q);
   }
 
-  const limit = Math.min(Math.max(Number(req.query.limit) || 100, 1), 250);
+  const scope = String(req.query.scope || '').trim().toLowerCase();
+  const scopedWhere = [...baseWhere];
+  const scopedParams = [...baseParams];
+  if (scope === 'mine') {
+    scopedWhere.push('LOWER(t.assignee) = LOWER(?)');
+    scopedParams.push(req.user.username);
+  } else if (scope === 'pool') {
+    scopedWhere.push("(t.assignee IS NULL OR TRIM(t.assignee) = '')");
+  } else if (req.query.assignee) {
+    scopedWhere.push('LOWER(t.assignee) = LOWER(?)');
+    scopedParams.push(String(req.query.assignee).trim());
+  }
+
+  const where = [...scopedWhere];
+  const params = [...scopedParams];
+  const view = String(req.query.view || '').trim().toLowerCase();
+  if (view === 'board') {
+    where.push("t.status IN ('todo', 'in_progress', 'in_review')");
+  } else if (view === 'backlog') {
+    where.push("t.status = 'backlog'");
+  } else if (view === 'completed') {
+    where.push("t.status = 'done'");
+  } else {
+    if (req.query.status) {
+      where.push('t.status = ?');
+      params.push(String(req.query.status).trim());
+    }
+    if (req.query.open === '1' || req.query.open === 'true') {
+      where.push("t.status != 'done'");
+    }
+  }
+
+  const paginated = req.query.paginated === '1' || req.query.paginated === 'true';
+  const defaultLimit = paginated && view !== 'board' ? 50 : view === 'board' ? 250 : 100;
+  const limit = Math.min(Math.max(Number(req.query.limit) || defaultLimit, 1), 250);
+  const offset = Math.max(Number(req.query.offset) || 0, 0);
+
+  const orderBy =
+    view === 'completed'
+      ? 'COALESCE(t.closed_at, t.updated_at) DESC, t.id DESC'
+      : `(t.status = 'done') ASC,
+         CASE t.priority WHEN 'urgent' THEN 1 WHEN 'high' THEN 2 WHEN 'normal' THEN 3 ELSE 4 END ASC,
+         t.updated_at DESC, t.id DESC`;
+
   const rows = db
     .prepare(
       `SELECT t.*,
               (SELECT COUNT(*) FROM task_notes n WHERE n.task_id = t.id) AS note_count,
-              (SELECT COUNT(*) FROM task_attachments a WHERE a.task_id = t.id) AS attachment_count
+              (SELECT COUNT(*) FROM task_attachments a WHERE a.task_id = t.id) AS attachment_count,
+              COALESCE((
+                SELECT d.status
+                FROM documents d
+                WHERE LOWER(d.source_task_key) = LOWER(t.task_key)
+                  AND d.status != 'voided'
+                ORDER BY CASE d.status
+                           WHEN 'completed' THEN 1
+                           WHEN 'pending' THEN 2
+                           WHEN 'draft' THEN 3
+                           ELSE 4
+                         END ASC,
+                         d.updated_at DESC, d.id DESC
+                LIMIT 1
+              ), 'none') AS contract_status
        FROM tasks t
        WHERE ${where.join(' AND ')}
-       ORDER BY (t.status = 'done') ASC,
-                CASE t.priority WHEN 'urgent' THEN 1 WHEN 'high' THEN 2 WHEN 'normal' THEN 3 ELSE 4 END ASC,
-                t.updated_at DESC, t.id DESC
-       LIMIT ?`
+       ORDER BY ${orderBy}
+       LIMIT ? OFFSET ?`
     )
-    .all(...params, limit);
+    .all(...params, limit, offset);
 
-  res.json(rows.map(formatTask));
+  if (!paginated) {
+    return res.json(rows.map(formatTask));
+  }
+
+  const total = db
+    .prepare(`SELECT COUNT(*) AS n FROM tasks t WHERE ${where.join(' AND ')}`)
+    .get(...params).n;
+
+  const viewCountsRow = db
+    .prepare(
+      `SELECT
+         SUM(CASE WHEN t.status IN ('todo', 'in_progress', 'in_review') THEN 1 ELSE 0 END) AS board,
+         SUM(CASE WHEN t.status = 'backlog' THEN 1 ELSE 0 END) AS backlog,
+         SUM(CASE WHEN t.status = 'done' THEN 1 ELSE 0 END) AS completed
+       FROM tasks t
+       WHERE ${scopedWhere.join(' AND ')}`
+    )
+    .get(...scopedParams);
+
+  const poolCountRow = db
+    .prepare(
+      `SELECT COUNT(*) AS n
+       FROM tasks t
+       WHERE ${baseWhere.join(' AND ')}
+         AND t.status IN ('todo', 'in_progress', 'in_review')
+         AND (t.assignee IS NULL OR TRIM(t.assignee) = '')`
+    )
+    .get(...baseParams);
+
+  res.json({
+    tasks: rows.map(formatTask),
+    total: Number(total) || 0,
+    limit,
+    offset,
+    counts: {
+      board: Number(viewCountsRow?.board) || 0,
+      backlog: Number(viewCountsRow?.backlog) || 0,
+      completed: Number(viewCountsRow?.completed) || 0,
+      pool: Number(poolCountRow?.n) || 0,
+    },
+  });
 });
 
 // GET /api/portal/admin/tasks/:key
@@ -573,6 +658,7 @@ router.patch('/:key', (req, res) => {
     approval_state,
     client_visible,
     project_slug,
+    reason,
   } = req.body || {};
 
   if (type !== undefined && !VALID_TYPES.includes(type)) return res.status(400).json({ error: `invalid type: ${type}` });
@@ -668,8 +754,35 @@ router.patch('/:key', (req, res) => {
   );
 
   if (Object.keys(changes).length > 0) {
+    const cleanReason = reason ? String(reason).trim().slice(0, 300) : '';
+    if (cleanReason) changes.reason = cleanReason;
     recordEvent(task.id, req.user.username, 'updated', changes);
   }
+
+  res.json(loadTaskDetail(db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id)));
+});
+
+// POST /api/portal/admin/tasks/:key/claim — claim a task from the unassigned pool
+router.post('/:key/claim', (req, res) => {
+  const task = findTaskByKeyOrId(req.params.key);
+  if (!task) return res.status(404).json({ error: 'task not found' });
+
+  const startWork = parseBool(req.body?.start);
+  const nextAssignee = req.user.username;
+  const nextStatus =
+    startWork && (task.status === 'backlog' || task.status === 'todo')
+      ? 'in_progress'
+      : task.status;
+
+  db.prepare(
+    `UPDATE tasks
+     SET assignee = ?, status = ?, updated_at = datetime('now')
+     WHERE id = ?`
+  ).run(nextAssignee, nextStatus, task.id);
+
+  const detail = { assignee: [task.assignee || '', nextAssignee] };
+  if (nextStatus !== task.status) detail.status = [task.status, nextStatus];
+  recordEvent(task.id, req.user.username, 'claimed', detail);
 
   res.json(loadTaskDetail(db.prepare('SELECT * FROM tasks WHERE id = ?').get(task.id)));
 });

@@ -127,12 +127,19 @@
 
   const listView = document.getElementById('tasks-list-view');
   const detailView = document.getElementById('task-detail-view');
-  const projectFilter = document.getElementById('filter-project');
+  const boardView = document.getElementById('board-view');
+  const tableView = document.getElementById('table-view');
   const tmProject = document.getElementById('tm-project');
   const tmAssignee = document.getElementById('tm-assignee');
 
-  for (const p of meta.projects || []) {
-    projectFilter.insertAdjacentHTML('beforeend', `<option value="${esc(p.slug)}">${esc(p.name)}</option>`);
+  const PINNED_PROJECT_SLUGS = ['brivoson', 'admin'];
+  const PAGE_SIZE = 50;
+  const BOARD_LANES = ['todo', 'in_progress', 'in_review'];
+
+  const allProjects = meta.projects || [];
+  const projectNameBySlug = new Map(allProjects.map((p) => [p.slug, p.name]));
+
+  for (const p of allProjects) {
     tmProject.insertAdjacentHTML('beforeend', `<option value="${esc(p.slug)}">${esc(p.name)}</option>`);
   }
   for (const s of meta.staff || []) {
@@ -141,6 +148,154 @@
       `<option value="${esc(s.username)}">${esc(s.name)} (@${esc(s.username)})</option>`
     );
   }
+
+  // Filter / view state
+  const state = {
+    view: 'board', // 'board' | 'backlog' | 'completed'
+    project: '',
+    scope: 'all', // 'all' | 'mine' | 'pool'
+    type: '',
+    client: false,
+    q: '',
+    page: 1,
+    mobileLane: 'todo',
+  };
+  let lastListSearch = '';
+  let lastTotal = 0;
+
+  function readStateFromUrl() {
+    const sp = new URLSearchParams(window.location.search);
+    const v = sp.get('view');
+    state.view = ['board', 'backlog', 'completed'].includes(v) ? v : 'board';
+    state.project = sp.get('project') || '';
+    const sc = sp.get('scope');
+    state.scope = ['all', 'mine', 'pool'].includes(sc) ? sc : 'all';
+    state.type = sp.get('type') || '';
+    state.client = sp.get('client') === '1';
+    state.q = sp.get('q') || '';
+    state.page = Math.max(1, Number(sp.get('page')) || 1);
+  }
+
+  function syncUrlFromState() {
+    const sp = new URLSearchParams();
+    if (state.view !== 'board') sp.set('view', state.view);
+    if (state.project) sp.set('project', state.project);
+    if (state.scope !== 'all') sp.set('scope', state.scope);
+    if (state.type) sp.set('type', state.type);
+    if (state.client) sp.set('client', '1');
+    if (state.q) sp.set('q', state.q);
+    if (state.view !== 'board' && state.page > 1) sp.set('page', String(state.page));
+    const qs = sp.toString();
+    lastListSearch = qs ? `?${qs}` : '';
+    const nextUrl = `${BASE_PATH}${lastListSearch}`;
+    if (window.location.pathname === BASE_PATH && `${window.location.pathname}${window.location.search}` !== nextUrl) {
+      history.replaceState(null, '', nextUrl);
+    }
+  }
+
+  function syncControlsFromState() {
+    document.querySelectorAll('[data-view-tab]').forEach((btn) => {
+      const active = btn.dataset.viewTab === state.view;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('[data-scope]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.scope === state.scope);
+    });
+    document.getElementById('filter-type').value = state.type;
+    document.getElementById('filter-client').checked = state.client;
+    document.getElementById('filter-q').value = state.q;
+    updateProjectComboLabel();
+    syncMobileLaneUI();
+  }
+
+  // ───────────────────────── Searchable Project Combobox ─────────────────────────
+
+  const projCombo = document.getElementById('proj-combo');
+  const projComboBtn = document.getElementById('proj-combo-btn');
+  const projComboLabel = document.getElementById('proj-combo-label');
+  const projComboPanel = document.getElementById('proj-combo-panel');
+  const projComboSearch = document.getElementById('proj-combo-search');
+  const projComboList = document.getElementById('proj-combo-list');
+
+  function updateProjectComboLabel() {
+    if (!state.project) {
+      projComboLabel.textContent = 'All projects';
+    } else {
+      projComboLabel.textContent = projectNameBySlug.get(state.project) || state.project;
+    }
+  }
+
+  function renderProjectComboOptions(filterText = '') {
+    const q = filterText.trim().toLowerCase();
+    const matches = allProjects.filter(
+      (p) => !q || p.name.toLowerCase().includes(q) || p.slug.toLowerCase().includes(q)
+    );
+    const pinned = matches.filter((p) => PINNED_PROJECT_SLUGS.includes(p.slug));
+    const rest = matches.filter((p) => !PINNED_PROJECT_SLUGS.includes(p.slug));
+
+    const optHtml = (slug, name) => {
+      const sel = state.project === slug ? ' selected' : '';
+      return `<button type="button" class="proj-combo-opt${sel}" data-proj-opt="${esc(slug)}" role="option" aria-selected="${state.project === slug ? 'true' : 'false'}">
+        <span>${esc(name)}</span>
+        ${slug ? `<span class="proj-combo-slug">${esc(slug)}</span>` : ''}
+      </button>`;
+    };
+
+    const parts = [];
+    if (!q) parts.push(optHtml('', 'All projects'));
+    if (pinned.length) {
+      parts.push(...pinned.map((p) => optHtml(p.slug, p.name)));
+      if (rest.length) parts.push('<hr class="proj-combo-sep" />');
+    }
+    if (rest.length) {
+      parts.push(...rest.map((p) => optHtml(p.slug, p.name)));
+    }
+    if (!parts.length) {
+      parts.push('<div class="muted" style="padding:8px;font-size:0.82rem;">No matching projects</div>');
+    }
+    projComboList.innerHTML = parts.join('');
+  }
+
+  function closeProjectCombo() {
+    projComboPanel.classList.add('hidden');
+    projComboBtn.setAttribute('aria-expanded', 'false');
+  }
+
+  projComboBtn.addEventListener('click', () => {
+    const isOpen = !projComboPanel.classList.contains('hidden');
+    if (isOpen) {
+      closeProjectCombo();
+    } else {
+      projComboSearch.value = '';
+      renderProjectComboOptions('');
+      projComboPanel.classList.remove('hidden');
+      projComboBtn.setAttribute('aria-expanded', 'true');
+      projComboSearch.focus();
+    }
+  });
+
+  projComboSearch.addEventListener('input', () => {
+    renderProjectComboOptions(projComboSearch.value);
+  });
+
+  projComboList.addEventListener('click', (e) => {
+    const opt = e.target.closest('[data-proj-opt]');
+    if (!opt) return;
+    state.project = opt.dataset.projOpt;
+    state.page = 1;
+    updateProjectComboLabel();
+    closeProjectCombo();
+    syncUrlFromState();
+    loadTasks().catch((err) => showMsg(err.message, true));
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!projCombo.contains(e.target)) closeProjectCombo();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeProjectCombo();
+  });
 
   function currentKeyFromPath() {
     const p = window.location.pathname.replace(/\/+$/, '');
@@ -152,8 +307,9 @@
   }
 
   function navigate(path) {
-    if (window.location.pathname !== path) {
-      history.pushState(null, '', path);
+    const target = path === BASE_PATH && lastListSearch ? `${BASE_PATH}${lastListSearch}` : path;
+    if (`${window.location.pathname}${window.location.search}` !== target) {
+      history.pushState(null, '', target);
     }
     route().catch((e) => showMsg(e.message, true));
   }
@@ -162,102 +318,423 @@
     route().catch((e) => showMsg(e.message, true));
   });
 
-  // ───────────────────────── List View ─────────────────────────
+  // ───────────────────────── Board & Table Views ─────────────────────────
+
+  function syncMobileLaneUI() {
+    document.querySelectorAll('[data-mobile-lane]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.mobileLane === state.mobileLane);
+    });
+    document.querySelectorAll('.board-lane[data-lane]').forEach((lane) => {
+      lane.classList.toggle('mobile-active', lane.dataset.lane === state.mobileLane);
+    });
+  }
+
+  function renderContractPill(t) {
+    if (t.contract_status === 'completed' || t.approval_state === 'approved') {
+      return '<span class="pill pill-ok">✓ Contract Signed</span>';
+    }
+    if (t.contract_status === 'pending') {
+      return '<span class="pill pill-warn">Pending Signature</span>';
+    }
+    if (t.contract_status === 'draft') {
+      return '<span class="pill pill-muted">Draft Contract</span>';
+    }
+    if (t.contract_status === 'declined' || t.approval_state === 'declined') {
+      return '<span class="pill prio-urgent">Contract Declined</span>';
+    }
+    if (t.type === 'work_request') {
+      return '<span class="pill pill-warn">Needs Contract</span>';
+    }
+    return `<span class="pill pill-muted">${esc(TYPE_LABELS[t.type] || t.type)}</span>`;
+  }
+
+  function renderBoardCard(t) {
+    const href = `${BASE_PATH}/${encodeURIComponent(t.task_key)}`;
+    const isUnassigned = !t.assignee || !t.assignee.trim();
+    const extras = [];
+    if (t.due_date) extras.push(`due ${esc(t.due_date)}`);
+    if (t.note_count > 0) extras.push(`💬 ${t.note_count}`);
+    if (t.attachment_count > 0) extras.push(`📎 ${t.attachment_count}`);
+
+    const statusOptions = (meta.statuses || ['backlog', 'todo', 'in_progress', 'in_review', 'done'])
+      .map((s) => `<option value="${s}"${t.status === s ? ' selected' : ''}>${esc(STATUS_LABELS[s] || s)}</option>`)
+      .join('');
+
+    return `<article class="task-card" draggable="true" data-card-key="${esc(t.task_key)}" data-card-status="${esc(t.status)}">
+      <div class="task-card-top">
+        <a href="${href}" class="task-key-link" data-open-key="${esc(t.task_key)}">${esc(t.task_key)}</a>
+        <div style="display:inline-flex;align-items:center;gap:4px;flex-wrap:wrap;">
+          <span class="pill prio-${esc(t.priority)}">${esc(t.priority)}</span>
+          ${t.client_visible ? '<span class="pill pill-warn" title="Visible to client">Client</span>' : ''}
+        </div>
+      </div>
+
+      <a href="${href}" class="task-card-title" data-open-key="${esc(t.task_key)}">${esc(t.title)}</a>
+
+      <div class="task-card-meta">
+        <span>${esc(t.project_slug)}</span>
+        <span>· ${esc(TYPE_LABELS[t.type] || t.type)}</span>
+        ${extras.length ? `<span>· ${extras.join(' · ')}</span>` : ''}
+      </div>
+
+      <div class="task-card-foot">
+        ${
+          isUnassigned
+            ? `<button type="button" class="btn btn-xs btn-primary" data-claim-key="${esc(t.task_key)}">Claim</button>`
+            : `<span class="mono" style="font-size:0.78rem;">@${esc(t.assignee)}</span>`
+        }
+        <div class="task-card-actions">
+          ${
+            t.status === 'in_review'
+              ? `<button type="button" class="btn btn-xs btn-ok" data-mark-done="${esc(t.task_key)}" title="Approve and mark Done">✓ Done</button>`
+              : ''
+          }
+          <select class="card-move-sel" data-quick-status="${esc(t.task_key)}" aria-label="Move ${esc(t.task_key)}">
+            ${statusOptions}
+          </select>
+        </div>
+      </div>
+    </article>`;
+  }
+
+  function renderBoard(items) {
+    const byLane = { todo: [], in_progress: [], in_review: [] };
+    for (const t of items) {
+      if (byLane[t.status]) byLane[t.status].push(t);
+    }
+    for (const lane of BOARD_LANES) {
+      const list = byLane[lane];
+      const container = document.getElementById(`lane-${lane}`);
+      document.getElementById(`lane-cnt-${lane}`).textContent = String(list.length);
+      document.getElementById(`mob-cnt-${lane}`).textContent = String(list.length);
+      container.innerHTML = list.length
+        ? list.map(renderBoardCard).join('')
+        : '<div class="lane-empty">No tasks in this lane</div>';
+    }
+  }
+
+  function renderTable(items, total) {
+    const thead = document.getElementById('tasks-thead');
+    const tbody = document.querySelector('#tasks-table tbody');
+    const isCompleted = state.view === 'completed';
+
+    thead.innerHTML = isCompleted
+      ? `<tr>
+          <th>Key</th>
+          <th>Title</th>
+          <th>Project</th>
+          <th>Priority</th>
+          <th>Assignee</th>
+          <th style="text-align:right;">Completed</th>
+        </tr>`
+      : `<tr>
+          <th>Key</th>
+          <th>Title</th>
+          <th>Contract / Type</th>
+          <th>Priority</th>
+          <th>Assignee</th>
+          <th></th>
+        </tr>`;
+
+    if (!items.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="muted">No ${isCompleted ? 'completed' : 'backlog'} tasks match these filters.</td></tr>`;
+    } else if (isCompleted) {
+      tbody.innerHTML = items
+        .map((t) => {
+          const href = `${BASE_PATH}/${encodeURIComponent(t.task_key)}`;
+          return `<tr class="status-done">
+            <td class="mono"><a href="${href}" class="task-key-link" data-open-key="${esc(t.task_key)}">${esc(t.task_key)}</a></td>
+            <td>
+              <a href="${href}" class="task-link" data-open-key="${esc(t.task_key)}">${esc(t.title)}</a>
+              ${t.client_visible ? ' <span class="pill pill-warn">Client</span>' : ''}
+            </td>
+            <td class="muted">${esc(t.project_slug)}</td>
+            <td><span class="pill prio-${esc(t.priority)}">${esc(t.priority)}</span></td>
+            <td>${t.assignee ? `@${esc(t.assignee)}` : '<span class="muted">—</span>'}</td>
+            <td style="text-align:right;white-space:nowrap;">
+              <span class="muted" style="font-size:0.78rem;margin-right:8px;">${esc(formatAgo(t.closed_at || t.updated_at))}</span>
+              <button type="button" class="btn btn-xs" data-reopen-key="${esc(t.task_key)}">Reopen</button>
+            </td>
+          </tr>`;
+        })
+        .join('');
+    } else {
+      tbody.innerHTML = items
+        .map((t) => {
+          const href = `${BASE_PATH}/${encodeURIComponent(t.task_key)}`;
+          const extras = [];
+          if (t.due_date) extras.push(`due ${esc(t.due_date)}`);
+          if (t.note_count > 0) extras.push(`💬 ${t.note_count}`);
+          if (t.attachment_count > 0) extras.push(`📎 ${t.attachment_count}`);
+          const isUnassigned = !t.assignee || !t.assignee.trim();
+          return `<tr>
+            <td class="mono"><a href="${href}" class="task-key-link" data-open-key="${esc(t.task_key)}">${esc(t.task_key)}</a></td>
+            <td>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                <a href="${href}" class="task-link" data-open-key="${esc(t.task_key)}">${esc(t.title)}</a>
+                ${t.client_visible ? '<span class="pill pill-warn">Client visible</span>' : ''}
+              </div>
+              <div class="muted" style="font-size:0.78rem;">
+                ${esc(t.project_slug)}${extras.length ? ` · ${extras.join(' · ')}` : ''}
+              </div>
+            </td>
+            <td>${renderContractPill(t)}</td>
+            <td><span class="pill prio-${esc(t.priority)}">${esc(t.priority)}</span></td>
+            <td>
+              ${
+                isUnassigned
+                  ? `<button type="button" class="btn btn-xs" data-claim-key="${esc(t.task_key)}">Claim</button>`
+                  : `@${esc(t.assignee)}`
+              }
+            </td>
+            <td style="text-align:right;white-space:nowrap;">
+              <button type="button" class="btn btn-xs btn-primary" data-to-board="${esc(t.task_key)}" title="Move to Board (To Do)">→ Board</button>
+            </td>
+          </tr>`;
+        })
+        .join('');
+    }
+
+    const pagerBar = document.getElementById('pager-bar');
+    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+    if (total > PAGE_SIZE) {
+      const start = (state.page - 1) * PAGE_SIZE + 1;
+      const end = Math.min(total, state.page * PAGE_SIZE);
+      document.getElementById('pager-info').textContent = `Showing ${start}–${end} of ${total} (Page ${state.page} of ${totalPages})`;
+      document.getElementById('pager-prev').disabled = state.page <= 1;
+      document.getElementById('pager-next').disabled = state.page >= totalPages;
+      pagerBar.classList.remove('hidden');
+    } else {
+      pagerBar.classList.add('hidden');
+    }
+  }
 
   async function loadTasks() {
     const params = new URLSearchParams();
-    if (projectFilter.value) params.set('project', projectFilter.value);
-    const st = document.getElementById('filter-status').value;
-    if (st === '__open__') params.set('open', '1');
-    else if (st) params.set('status', st);
-    if (document.getElementById('filter-type').value) params.set('type', document.getElementById('filter-type').value);
-    if (document.getElementById('filter-client').checked) params.set('client_visible', '1');
-    if (document.getElementById('filter-q').value.trim()) params.set('q', document.getElementById('filter-q').value.trim());
+    params.set('paginated', '1');
+    params.set('view', state.view);
+    if (state.project) params.set('project', state.project);
+    if (state.scope !== 'all') params.set('scope', state.scope);
+    if (state.type) params.set('type', state.type);
+    if (state.client) params.set('client_visible', '1');
+    if (state.q.trim()) params.set('q', state.q.trim());
 
-    tasks = await api(`${API_BASE}?${params.toString()}`);
-    const tbody = document.querySelector('#tasks-table tbody');
-    if (!tasks.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="muted">No matching tasks.</td></tr>';
-      return;
+    if (state.view === 'board') {
+      params.set('limit', '250');
+    } else {
+      params.set('limit', String(PAGE_SIZE));
+      params.set('offset', String((state.page - 1) * PAGE_SIZE));
     }
 
-    tbody.innerHTML = tasks
-      .map((t) => {
-        const href = `${BASE_PATH}/${encodeURIComponent(t.task_key)}`;
-        const extras = [];
-        if (t.due_date) extras.push(`due ${esc(t.due_date)}`);
-        if (t.note_count > 0) extras.push(`💬 ${t.note_count}`);
-        if (t.attachment_count > 0) extras.push(`📎 ${t.attachment_count}`);
-        return `<tr class="${t.status === 'done' ? 'status-done' : ''}">
-          <td class="mono"><a href="${href}" class="task-key-link" data-open-key="${esc(t.task_key)}">${esc(t.task_key)}</a></td>
-          <td>
-            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-              <a href="${href}" class="task-link" data-open-key="${esc(t.task_key)}">${esc(t.title)}</a>
-              ${t.client_visible ? '<span class="pill pill-warn">Client visible</span>' : ''}
-            </div>
-            <div class="muted" style="font-size:0.78rem;">
-              ${esc(t.project_slug)} · ${esc(TYPE_LABELS[t.type] || t.type)}${extras.length ? ` · ${extras.join(' · ')}` : ''}
-            </div>
-          </td>
-          <td>
-            <select data-quick-status="${esc(t.task_key)}" style="width:auto;padding:4px 8px;font-size:0.82rem;">
-              ${(meta.statuses || [])
-                .map((s) => `<option value="${s}"${t.status === s ? ' selected' : ''}>${esc(STATUS_LABELS[s] || s)}</option>`)
-                .join('')}
-            </select>
-          </td>
-          <td><span class="pill prio-${esc(t.priority)}">${esc(t.priority)}</span></td>
-          <td>${t.assignee ? `@${esc(t.assignee)}` : '<span class="muted">—</span>'}</td>
-          <td style="text-align:right;white-space:nowrap;">
-            <button type="button" class="btn btn-sm btn-danger" data-del-key="${esc(t.task_key)}">Delete</button>
-          </td>
-        </tr>`;
-      })
-      .join('');
+    const data = await api(`${API_BASE}?${params.toString()}`);
+    tasks = data.tasks || [];
+    lastTotal = Number(data.total) || 0;
+
+    if (data.counts) {
+      document.getElementById('count-board').textContent = String(data.counts.board ?? 0);
+      document.getElementById('count-backlog').textContent = String(data.counts.backlog ?? 0);
+      document.getElementById('count-completed').textContent = String(data.counts.completed ?? 0);
+      document.getElementById('count-pool').textContent = String(data.counts.pool ?? 0);
+    }
+
+    if (state.view === 'board') {
+      boardView.classList.remove('hidden');
+      tableView.classList.add('hidden');
+      renderBoard(tasks);
+    } else {
+      boardView.classList.add('hidden');
+      tableView.classList.remove('hidden');
+      renderTable(tasks, lastTotal);
+    }
   }
 
-  ['filter-project', 'filter-status', 'filter-type', 'filter-client'].forEach((id) =>
-    document.getElementById(id).addEventListener('change', () => loadTasks().catch((e) => showMsg(e.message, true)))
-  );
-  let qTimer = null;
-  document.getElementById('filter-q').addEventListener('input', () => {
-    clearTimeout(qTimer);
-    qTimer = setTimeout(() => loadTasks().catch((e) => showMsg(e.message, true)), 200);
+  // View tab switching
+  document.querySelectorAll('[data-view-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.viewTab;
+      if (state.view === next) return;
+      state.view = next;
+      state.page = 1;
+      syncControlsFromState();
+      syncUrlFromState();
+      loadTasks().catch((e) => showMsg(e.message, true));
+    });
   });
 
-  document.querySelector('#tasks-table tbody').addEventListener('change', async (e) => {
-    const sel = e.target.closest('[data-quick-status]');
-    if (!sel) return;
+  // Scope pills
+  document.querySelectorAll('[data-scope]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.scope;
+      if (state.scope === next) return;
+      state.scope = next;
+      state.page = 1;
+      syncControlsFromState();
+      syncUrlFromState();
+      loadTasks().catch((e) => showMsg(e.message, true));
+    });
+  });
+
+  // Mobile lane switcher
+  document.querySelectorAll('[data-mobile-lane]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.mobileLane = btn.dataset.mobileLane;
+      syncMobileLaneUI();
+    });
+  });
+
+  // Filter controls
+  document.getElementById('filter-type').addEventListener('change', (e) => {
+    state.type = e.target.value;
+    state.page = 1;
+    syncUrlFromState();
+    loadTasks().catch((err) => showMsg(err.message, true));
+  });
+  document.getElementById('filter-client').addEventListener('change', (e) => {
+    state.client = e.target.checked;
+    state.page = 1;
+    syncUrlFromState();
+    loadTasks().catch((err) => showMsg(err.message, true));
+  });
+  let qTimer = null;
+  document.getElementById('filter-q').addEventListener('input', (e) => {
+    state.q = e.target.value;
+    state.page = 1;
+    clearTimeout(qTimer);
+    qTimer = setTimeout(() => {
+      syncUrlFromState();
+      loadTasks().catch((err) => showMsg(err.message, true));
+    }, 200);
+  });
+
+  // Pagination controls
+  document.getElementById('pager-prev').addEventListener('click', () => {
+    if (state.page <= 1) return;
+    state.page -= 1;
+    syncUrlFromState();
+    loadTasks().catch((err) => showMsg(err.message, true));
+  });
+  document.getElementById('pager-next').addEventListener('click', () => {
+    const totalPages = Math.max(1, Math.ceil(lastTotal / PAGE_SIZE));
+    if (state.page >= totalPages) return;
+    state.page += 1;
+    syncUrlFromState();
+    loadTasks().catch((err) => showMsg(err.message, true));
+  });
+
+  // Shared card/row interactions (Board + Table)
+  async function updateTaskStatus(key, nextStatus, okText = 'Status updated') {
     try {
-      await api(`${API_BASE}/${encodeURIComponent(sel.dataset.quickStatus)}`, {
+      await api(`${API_BASE}/${encodeURIComponent(key)}`, {
         method: 'PATCH',
-        body: JSON.stringify({ status: sel.value }),
+        body: JSON.stringify({ status: nextStatus }),
       });
-      toast('Status updated');
+      toast(okText);
       await loadTasks();
     } catch (err) {
       showMsg(err.message, true);
     }
+  }
+
+  async function claimTask(key) {
+    try {
+      await api(`${API_BASE}/${encodeURIComponent(key)}/claim`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      toast(`Claimed ${key}`);
+      await loadTasks();
+    } catch (err) {
+      showMsg(err.message, true);
+    }
+  }
+
+  listView.addEventListener('change', async (e) => {
+    const sel = e.target.closest('[data-quick-status]');
+    if (!sel) return;
+    await updateTaskStatus(sel.dataset.quickStatus, sel.value);
   });
 
-  document.querySelector('#tasks-table tbody').addEventListener('click', async (e) => {
+  listView.addEventListener('click', async (e) => {
     const openLink = e.target.closest('[data-open-key]');
     if (openLink && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) {
       e.preventDefault();
       navigate(`${BASE_PATH}/${encodeURIComponent(openLink.dataset.openKey)}`);
       return;
     }
-    const delBtn = e.target.closest('[data-del-key]');
-    if (delBtn) {
-      const key = delBtn.dataset.delKey;
-      if (!confirm(`Delete task ${key}?`)) return;
-      try {
-        await api(`${API_BASE}/${encodeURIComponent(key)}`, { method: 'DELETE' });
-        toast(`Deleted ${key}`);
-        await loadTasks();
-      } catch (err) {
-        showMsg(err.message, true);
-      }
+    const claimBtn = e.target.closest('[data-claim-key]');
+    if (claimBtn) {
+      await claimTask(claimBtn.dataset.claimKey);
+      return;
+    }
+    const doneBtn = e.target.closest('[data-mark-done]');
+    if (doneBtn) {
+      await updateTaskStatus(doneBtn.dataset.markDone, 'done', `Completed ${doneBtn.dataset.markDone}`);
+      return;
+    }
+    const toBoardBtn = e.target.closest('[data-to-board]');
+    if (toBoardBtn) {
+      await updateTaskStatus(toBoardBtn.dataset.toBoard, 'todo', `Moved ${toBoardBtn.dataset.toBoard} to Board`);
+      return;
+    }
+    const reopenBtn = e.target.closest('[data-reopen-key]');
+    if (reopenBtn) {
+      await updateTaskStatus(reopenBtn.dataset.reopenKey, 'todo', `Reopened ${reopenBtn.dataset.reopenKey}`);
+    }
+  });
+
+  // Desktop HTML5 Drag-and-Drop across the 3 lanes
+  let draggedKey = null;
+  let draggedFrom = null;
+  const boardGrid = document.getElementById('board-grid');
+
+  boardGrid.addEventListener('dragstart', (e) => {
+    const card = e.target.closest('.task-card[data-card-key]');
+    if (!card) return;
+    draggedKey = card.dataset.cardKey;
+    draggedFrom = card.dataset.cardStatus;
+    card.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', draggedKey);
+  });
+
+  boardGrid.addEventListener('dragend', (e) => {
+    const card = e.target.closest('.task-card');
+    if (card) card.classList.remove('dragging');
+    document.querySelectorAll('.board-lane.drag-over').forEach((l) => l.classList.remove('drag-over'));
+    draggedKey = null;
+    draggedFrom = null;
+  });
+
+  boardGrid.addEventListener('dragover', (e) => {
+    const lane = e.target.closest('.board-lane[data-lane]');
+    if (!lane || !draggedKey) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    document.querySelectorAll('.board-lane.drag-over').forEach((l) => {
+      if (l !== lane) l.classList.remove('drag-over');
+    });
+    lane.classList.add('drag-over');
+  });
+
+  boardGrid.addEventListener('dragleave', (e) => {
+    const lane = e.target.closest('.board-lane[data-lane]');
+    if (lane && !lane.contains(e.relatedTarget)) {
+      lane.classList.remove('drag-over');
+    }
+  });
+
+  boardGrid.addEventListener('drop', async (e) => {
+    const lane = e.target.closest('.board-lane[data-lane]');
+    if (!lane || !draggedKey) return;
+    e.preventDefault();
+    lane.classList.remove('drag-over');
+    const targetLane = lane.dataset.lane;
+    const key = draggedKey;
+    const fromLane = draggedFrom;
+    draggedKey = null;
+    draggedFrom = null;
+    if (targetLane && targetLane !== fromLane) {
+      await updateTaskStatus(key, targetLane, `Moved ${key} to ${STATUS_LABELS[targetLane] || targetLane}`);
     }
   });
 
@@ -272,7 +749,8 @@
 
   document.getElementById('new-task-btn').addEventListener('click', () => {
     document.getElementById('task-form').reset();
-    if (projectFilter.value) tmProject.value = projectFilter.value;
+    if (state.project) tmProject.value = state.project;
+    if (state.view === 'backlog') document.getElementById('tm-status').value = 'backlog';
     modal.classList.remove('hidden');
     document.getElementById('tm-title').focus();
   });
@@ -1246,6 +1724,8 @@
       document.title = 'Tasks — Brivoson Admin';
       detailView.classList.add('hidden');
       listView.classList.remove('hidden');
+      readStateFromUrl();
+      syncControlsFromState();
       await loadTasks();
       return;
     }

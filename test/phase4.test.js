@@ -318,6 +318,121 @@ test('individual tasks support rich fields, customer visibility, note CRUD, atta
   assert.equal(delAtt.status, 204);
 });
 
+test('3-lane board views, pagination, pool claim, transition reason, and contract auto-promotion', async () => {
+  // Create tasks across backlog (uncontracted work_request), todo (unassigned pool), in_review, and done
+  const mk = async (body) => {
+    const r = await fetch(`${baseUrl}/api/portal/admin/tasks`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: adminCookie },
+      body: JSON.stringify(body),
+    });
+    assert.equal(r.status, 201);
+    return r.json();
+  };
+
+  const tBacklog = await mk({
+    project_slug: 'salas',
+    title: 'Client intake needing contract',
+    type: 'work_request',
+    status: 'backlog',
+    priority: 'high',
+    assignee: '',
+  });
+  const tPool = await mk({
+    project_slug: 'brivoson',
+    title: 'Pool task waiting to be claimed',
+    type: 'task',
+    status: 'todo',
+    assignee: '',
+  });
+  const tReview = await mk({
+    project_slug: 'brivoson',
+    title: 'Ready for review',
+    type: 'feature',
+    status: 'in_review',
+    assignee: 'phil',
+  });
+  const tDone = await mk({
+    project_slug: 'brivoson',
+    title: 'Already completed',
+    type: 'bug',
+    status: 'done',
+    assignee: 'phil',
+  });
+
+  // Paginated board view returns only active 3-lane tasks + accurate tab counts
+  const boardRes = await fetch(`${baseUrl}/api/portal/admin/tasks?paginated=1&view=board`, {
+    headers: { cookie: adminCookie },
+  });
+  assert.equal(boardRes.status, 200);
+  const boardData = await boardRes.json();
+  assert.ok(boardData.tasks.some((t) => t.task_key === tPool.task_key));
+  assert.ok(boardData.tasks.some((t) => t.task_key === tReview.task_key));
+  assert.ok(!boardData.tasks.some((t) => t.task_key === tBacklog.task_key));
+  assert.ok(!boardData.tasks.some((t) => t.task_key === tDone.task_key));
+  assert.ok(boardData.counts.backlog >= 1);
+  assert.ok(boardData.counts.completed >= 1);
+  assert.ok(boardData.counts.pool >= 1);
+
+  // Pool scope filters to unassigned tasks, and /claim assigns to current user
+  const poolRes = await fetch(`${baseUrl}/api/portal/admin/tasks?paginated=1&view=board&scope=pool`, {
+    headers: { cookie: adminCookie },
+  });
+  const poolData = await poolRes.json();
+  assert.ok(poolData.tasks.some((t) => t.task_key === tPool.task_key));
+  assert.ok(!poolData.tasks.some((t) => t.task_key === tReview.task_key));
+
+  const claimRes = await fetch(`${baseUrl}/api/portal/admin/tasks/${tPool.task_key}/claim`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', cookie: adminCookie },
+    body: JSON.stringify({ start: true }),
+  });
+  assert.equal(claimRes.status, 200);
+  const claimed = await claimRes.json();
+  assert.equal(claimed.assignee, 'phil');
+  assert.equal(claimed.status, 'in_progress');
+  assert.ok(claimed.events.some((e) => e.action === 'claimed'));
+
+  // PATCH with reason records reason in task_events
+  const moveRes = await fetch(`${baseUrl}/api/portal/admin/tasks/${tReview.task_key}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', cookie: adminCookie },
+    body: JSON.stringify({ status: 'done', reason: 'Human approved changes' }),
+  });
+  assert.equal(moveRes.status, 200);
+  const moved = await moveRes.json();
+  assert.equal(moved.status, 'done');
+  assert.ok(moved.events.some((e) => e.action === 'updated' && e.detail.reason === 'Human approved changes'));
+
+  // Linked contract completion auto-promotes backlog task -> todo (Pool) and sets approval_state = 'approved'
+  const { finalizeDocument } = require('../lib/documents');
+  const docInfo = db
+    .prepare(
+      `INSERT INTO documents (doc_key, title, status, content_md, source_task_key, created_by)
+       VALUES (?, ?, 'pending', '# Service Agreement', ?, 'phil')`
+    )
+    .run(`doc-auto-${Date.now()}`, 'Auto-Promote Contract', tBacklog.task_key);
+  await finalizeDocument(docInfo.lastInsertRowid, { actor: 'Test Client' });
+
+  const promotedRes = await fetch(`${baseUrl}/api/portal/admin/tasks/${tBacklog.task_key}`, {
+    headers: { cookie: adminCookie },
+  });
+  const promoted = await promotedRes.json();
+  assert.equal(promoted.status, 'todo');
+  assert.equal(promoted.approval_state, 'approved');
+  assert.ok(promoted.events.some((e) => e.action === 'contract_signed_promoted'));
+
+  // Backlog & completed views include contract_status and pagination metadata
+  const boardAfter = await (
+    await fetch(`${baseUrl}/api/portal/admin/tasks?paginated=1&view=board&project=salas`, {
+      headers: { cookie: adminCookie },
+    })
+  ).json();
+  const promotedInList = boardAfter.tasks.find((t) => t.task_key === tBacklog.task_key);
+  assert.ok(promotedInList);
+  assert.equal(promotedInList.contract_status, 'completed');
+});
+
 test('customer chatbot uses encrypted secrets, enforces project token + origin, and runs Tekmetric & Lead Capture skills', async () => {
   const pageRes = await fetch(`${baseUrl}/portal/admin/chatbots`, { headers: { cookie: adminCookie } });
   assert.equal(pageRes.status, 200);

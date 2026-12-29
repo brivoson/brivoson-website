@@ -12,7 +12,7 @@
   <link rel="stylesheet" href="/portal.css" />
   <style>
     .mono { font-family: 'JetBrains Mono', monospace; font-size: 0.82rem; }
-    .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 600; background: rgba(99,102,241,0.12); color: var(--text); }
+    .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 0.74rem; font-weight: 600; background: rgba(99,102,241,0.12); color: var(--text); white-space: nowrap; }
     .pill-warn { background: var(--warn-bg); color: var(--warn-text); }
     .pill-ok { background: var(--ok-bg); color: var(--ok-text); }
     .pill-muted { background: var(--surface-alt); color: var(--muted); }
@@ -27,7 +27,94 @@
     .filter-check input { width: auto; margin: 0; }
     .task-link { color: var(--text); font-weight: 600; }
     .task-link:hover { color: var(--accent); text-decoration: underline; }
-    .task-key-link { font-family: 'JetBrains Mono', monospace; font-size: 0.82rem; font-weight: 600; color: var(--accent); }
+    .task-key-link { font-family: 'JetBrains Mono', monospace; font-size: 0.82rem; font-weight: 600; color: var(--accent); white-space: nowrap; }
+
+    /* Top View Tabs (Board / Backlog / Completed) */
+    .view-tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--surface-alt); border: 1px solid var(--border); margin-bottom: 14px; flex-wrap: wrap; }
+    .view-tab { display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border: none; border-radius: 7px; background: transparent; color: var(--muted); font-weight: 600; font-size: 0.88rem; cursor: pointer; transition: background 0.15s, color 0.15s; }
+    .view-tab:hover { color: var(--text); }
+    .view-tab.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
+    .view-tab .tab-count { font-family: 'JetBrains Mono', monospace; font-size: 0.74rem; padding: 1px 7px; border-radius: 999px; background: var(--surface-alt); color: var(--muted); }
+    .view-tab.active .tab-count { background: rgba(99,102,241,0.16); color: var(--accent); }
+
+    /* Scope Pills (All / My Tasks / Unassigned Pool) */
+    .scope-pills { display: inline-flex; gap: 4px; padding: 3px; border-radius: 8px; background: var(--surface-alt); border: 1px solid var(--border); }
+    .scope-pill { display: inline-flex; align-items: center; gap: 5px; padding: 5px 10px; border: none; border-radius: 6px; background: transparent; color: var(--muted); font-size: 0.82rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    .scope-pill:hover { color: var(--text); }
+    .scope-pill.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
+    .scope-pill .pill-num { font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; opacity: 0.8; }
+
+    /* Searchable Project Combobox (scales to 100+ projects) */
+    .proj-combo { position: relative; min-width: 190px; }
+    .proj-combo-btn { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 11px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: var(--text); font-size: 0.86rem; font-weight: 500; cursor: pointer; text-align: left; }
+    .proj-combo-btn:hover { border-color: var(--accent); }
+    .proj-combo-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .proj-combo-panel { position: absolute; top: calc(100% + 4px); left: 0; min-width: 260px; max-width: 320px; z-index: 40; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); box-shadow: 0 12px 30px rgba(0,0,0,0.22); padding: 8px; }
+    .proj-combo-search { width: 100%; margin-bottom: 6px; padding: 7px 9px; font-size: 0.84rem; }
+    .proj-combo-list { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+    .proj-combo-opt { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 7px 9px; border: none; border-radius: 6px; background: transparent; color: var(--text); font-size: 0.85rem; text-align: left; cursor: pointer; }
+    .proj-combo-opt:hover { background: var(--surface-alt); }
+    .proj-combo-opt.selected { background: rgba(99,102,241,0.14); color: var(--accent); font-weight: 600; }
+    .proj-combo-slug { font-family: 'JetBrains Mono', monospace; font-size: 0.74rem; color: var(--muted); }
+    .proj-combo-sep { border: 0; border-top: 1px solid var(--border); margin: 4px 0; }
+
+    /* 3-Lane Board */
+    .mobile-lane-tabs { display: none; gap: 4px; padding: 4px; border-radius: 10px; background: var(--surface-alt); border: 1px solid var(--border); margin-bottom: 12px; }
+    .mobile-lane-tab { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 8px 6px; border: none; border-radius: 7px; background: transparent; color: var(--muted); font-size: 0.82rem; font-weight: 600; cursor: pointer; }
+    .mobile-lane-tab.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 3px rgba(0,0,0,0.14); }
+    .mobile-lane-tab .lane-cnt { font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; opacity: 0.85; }
+
+    .board-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
+    .board-lane { background: var(--surface-alt); border: 1px solid var(--border); border-radius: 12px; padding: 12px; min-height: 220px; transition: border-color 0.15s, background 0.15s; }
+    .board-lane.drag-over { border-color: var(--accent); background: rgba(99,102,241,0.06); }
+    .lane-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+    .lane-title { font-size: 0.92rem; font-weight: 700; display: inline-flex; align-items: center; gap: 7px; }
+    .lane-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .lane-dot-todo { background: #64748b; }
+    .lane-dot-in_progress { background: #3b82f6; }
+    .lane-dot-in_review { background: #f59e0b; }
+    .lane-count { font-family: 'JetBrains Mono', monospace; font-size: 0.76rem; padding: 2px 7px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border); color: var(--muted); }
+    .lane-cards { display: flex; flex-direction: column; gap: 10px; }
+    .lane-empty { text-align: center; padding: 24px 10px; font-size: 0.84rem; color: var(--muted); border: 1px dashed var(--border); border-radius: 8px; }
+
+    /* Board Card */
+    .task-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; display: flex; flex-direction: column; gap: 8px; transition: border-color 0.15s, transform 0.12s; cursor: grab; }
+    .task-card:hover { border-color: var(--accent); }
+    .task-card.dragging { opacity: 0.45; cursor: grabbing; }
+    .task-card-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
+    .task-card-title { font-size: 0.92rem; font-weight: 600; line-height: 1.38; color: var(--text); word-break: break-word; }
+    .task-card-title:hover { color: var(--accent); text-decoration: underline; }
+    .task-card-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.76rem; color: var(--muted); }
+    .task-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding-top: 6px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+    .task-card-actions { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-left: auto; }
+    .card-move-sel { width: auto; padding: 3px 6px; font-size: 0.76rem; border-radius: 6px; }
+    .btn-xs { padding: 3px 8px; font-size: 0.76rem; border-radius: 6px; font-weight: 600; }
+    .btn-ok { background: var(--ok-bg); color: var(--ok-text); border: 1px solid rgba(16,185,129,0.35); }
+    .btn-ok:hover { filter: brightness(1.06); }
+
+    /* Pagination Bar */
+    .pager-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); flex-wrap: wrap; font-size: 0.84rem; color: var(--muted); }
+    .pager-btns { display: inline-flex; align-items: center; gap: 6px; }
+
+    @media (max-width: 960px) {
+      .board-grid { grid-template-columns: repeat(3, minmax(220px, 1fr)); }
+    }
+    @media (max-width: 768px) {
+      .view-tabs { width: 100%; }
+      .view-tab { flex: 1; justify-content: center; padding: 8px 8px; font-size: 0.84rem; }
+      .filters-bar { flex-direction: column; align-items: stretch; }
+      .proj-combo { width: 100%; min-width: 0; }
+      .proj-combo-panel { width: 100%; max-width: none; }
+      .scope-pills { width: 100%; }
+      .scope-pill { flex: 1; justify-content: center; }
+      .filters-bar select, .filters-bar input[type="search"] { width: 100%; }
+      .mobile-lane-tabs { display: flex; }
+      .board-grid { grid-template-columns: minmax(0, 1fr); }
+      .board-lane { display: none; min-height: 160px; }
+      .board-lane.mobile-active { display: block; }
+      .task-card { cursor: default; }
+      .data-table th:nth-child(4), .data-table td:nth-child(4) { display: none; }
+    }
 
     /* Task Detail View */
     .detail-topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
@@ -145,48 +232,124 @@
             </div>
           </div>
 
+          <div class="view-tabs" role="tablist" aria-label="Task views">
+            <button type="button" class="view-tab active" data-view-tab="board" role="tab" aria-selected="true">
+              Board <span class="tab-count" id="count-board">0</span>
+            </button>
+            <button type="button" class="view-tab" data-view-tab="backlog" role="tab" aria-selected="false">
+              Backlog <span class="tab-count" id="count-backlog">0</span>
+            </button>
+            <button type="button" class="view-tab" data-view-tab="completed" role="tab" aria-selected="false">
+              Completed <span class="tab-count" id="count-completed">0</span>
+            </button>
+          </div>
+
           <section class="card">
             <div class="filters-bar">
-              <select id="filter-project"><option value="">All projects</option></select>
-              <select id="filter-status">
-                <option value="__open__">Open (not done)</option>
-                <option value="">All statuses</option>
-                <option value="backlog">Backlog</option>
-                <option value="todo">To Do</option>
-                <option value="in_progress">In Progress</option>
-                <option value="in_review">In Review</option>
-                <option value="done">Done</option>
-              </select>
-              <select id="filter-type">
+              <!-- Searchable Project Combobox -->
+              <div class="proj-combo" id="proj-combo">
+                <button type="button" class="proj-combo-btn" id="proj-combo-btn" aria-haspopup="listbox" aria-expanded="false">
+                  <span class="proj-combo-label" id="proj-combo-label">All projects</span>
+                  <span aria-hidden="true">▾</span>
+                </button>
+                <div class="proj-combo-panel hidden" id="proj-combo-panel">
+                  <input type="search" class="proj-combo-search" id="proj-combo-search" placeholder="Search 100+ projects…" autocomplete="off" />
+                  <div class="proj-combo-list" id="proj-combo-list" role="listbox"></div>
+                </div>
+              </div>
+
+              <!-- Scope Pills -->
+              <div class="scope-pills" role="group" aria-label="Assignee scope">
+                <button type="button" class="scope-pill active" data-scope="all">All</button>
+                <button type="button" class="scope-pill" data-scope="mine">My Tasks</button>
+                <button type="button" class="scope-pill" data-scope="pool">
+                  Pool <span class="pill-num" id="count-pool">0</span>
+                </button>
+              </div>
+
+              <select id="filter-type" aria-label="Filter by type">
                 <option value="">All types</option>
                 <option value="task">Task</option>
                 <option value="bug">Bug</option>
                 <option value="feature">Feature</option>
                 <option value="work_request">Work Request</option>
               </select>
+
               <label class="filter-check">
                 <input id="filter-client" type="checkbox" />
                 Client visible
               </label>
+
               <input id="filter-q" type="search" placeholder="Search tasks…" class="header-search" />
             </div>
 
-            <div class="table-wrap">
-              <table class="data-table" id="tasks-table">
-                <thead>
-                  <tr>
-                    <th>Key</th>
-                    <th>Title</th>
-                    <th>Status</th>
-                    <th>Priority</th>
-                    <th>Assignee</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr><td colspan="6" class="muted">Loading tasks…</td></tr>
-                </tbody>
-              </table>
+            <!-- Active 3-Lane Board View -->
+            <div id="board-view">
+              <div class="mobile-lane-tabs" role="tablist" aria-label="Board lanes">
+                <button type="button" class="mobile-lane-tab active" data-mobile-lane="todo">
+                  To Do <span class="lane-cnt" id="mob-cnt-todo">0</span>
+                </button>
+                <button type="button" class="mobile-lane-tab" data-mobile-lane="in_progress">
+                  In Progress <span class="lane-cnt" id="mob-cnt-in_progress">0</span>
+                </button>
+                <button type="button" class="mobile-lane-tab" data-mobile-lane="in_review">
+                  In Review <span class="lane-cnt" id="mob-cnt-in_review">0</span>
+                </button>
+              </div>
+
+              <div class="board-grid" id="board-grid">
+                <div class="board-lane mobile-active" data-lane="todo">
+                  <div class="lane-head">
+                    <span class="lane-title"><span class="lane-dot lane-dot-todo"></span> To Do</span>
+                    <span class="lane-count" id="lane-cnt-todo">0</span>
+                  </div>
+                  <div class="lane-cards" id="lane-todo"></div>
+                </div>
+
+                <div class="board-lane" data-lane="in_progress">
+                  <div class="lane-head">
+                    <span class="lane-title"><span class="lane-dot lane-dot-in_progress"></span> In Progress</span>
+                    <span class="lane-count" id="lane-cnt-in_progress">0</span>
+                  </div>
+                  <div class="lane-cards" id="lane-in_progress"></div>
+                </div>
+
+                <div class="board-lane" data-lane="in_review">
+                  <div class="lane-head">
+                    <span class="lane-title"><span class="lane-dot lane-dot-in_review"></span> In Review</span>
+                    <span class="lane-count" id="lane-cnt-in_review">0</span>
+                  </div>
+                  <div class="lane-cards" id="lane-in_review"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Backlog & Completed Paginated Table View -->
+            <div id="table-view" class="hidden">
+              <div class="table-wrap">
+                <table class="data-table" id="tasks-table">
+                  <thead id="tasks-thead">
+                    <tr>
+                      <th>Key</th>
+                      <th>Title</th>
+                      <th>Status / Contract</th>
+                      <th>Priority</th>
+                      <th>Assignee</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr><td colspan="6" class="muted">Loading tasks…</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="pager-bar hidden" id="pager-bar">
+                <span id="pager-info"></span>
+                <div class="pager-btns">
+                  <button type="button" class="btn btn-sm" id="pager-prev">← Prev</button>
+                  <button type="button" class="btn btn-sm" id="pager-next">Next →</button>
+                </div>
+              </div>
             </div>
           </section>
         </div>

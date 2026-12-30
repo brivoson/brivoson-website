@@ -750,7 +750,7 @@ function createAdminChatbotsRouter(cfg = {}) {
     const id = Number(req.params.id);
     if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'invalid provider key id' });
     const row = db
-      .prepare('SELECT id, label, provider, encrypted_key, key_hint FROM chatbot_provider_keys WHERE id = ?')
+      .prepare('SELECT id, label, provider, encrypted_key, key_hint FROM provider_secrets WHERE id = ?')
       .get(id);
     if (!row) return res.status(404).json({ error: 'provider key not found' });
     if (row.provider !== 'openrouter') {

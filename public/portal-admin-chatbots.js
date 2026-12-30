@@ -251,6 +251,107 @@
     renderBots();
   }
 
+  async function loadWidgetTokens() {
+    const tbody = document.querySelector('#widget-tokens-table tbody');
+    const heading = document.getElementById('widget-tokens-heading');
+    const acc = getSelectedAccount();
+    if (!tbody) return;
+    if (!acc || !selectedSlug) {
+      if (heading) heading.textContent = 'Website Widget API Tokens';
+      tbody.innerHTML = '<tr><td colspan="5" class="muted">Select a customer account above.</td></tr>';
+      return;
+    }
+    if (heading) heading.textContent = `Website Widget API Tokens — ${acc.project_name}`;
+    try {
+      const list = await api(`/api/portal/admin/chatbots/accounts/${encodeURIComponent(selectedSlug)}/tokens`);
+      if (!list.length) {
+        tbody.innerHTML = `<tr><td colspan="5" class="muted">No active widget tokens for ${esc(acc.project_name)} yet. Click "+ Create Widget Token" or "Provision to Staging" above.</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = list
+        .map(
+          (t) => `<tr>
+            <td><strong>${esc(t.name)}</strong></td>
+            <td class="mono muted">${esc(t.token_prefix)}…</td>
+            <td class="muted">${t.last_used_at ? esc(t.last_used_at) : 'Never'}</td>
+            <td><span class="pill pill-on">${esc(t.status)}</span></td>
+            <td style="text-align:right;">
+              <button type="button" class="btn btn-sm btn-danger" data-revoke-widget-token="${t.id}">Revoke</button>
+            </td>
+          </tr>`
+        )
+        .join('');
+    } catch (err) {
+      tbody.innerHTML = `<tr><td colspan="5" class="muted">${esc(err.message)}</td></tr>`;
+    }
+  }
+
+  const wtReveal = document.getElementById('widget-token-reveal');
+  const wtSnippet = document.getElementById('widget-token-snippet');
+  if (document.getElementById('widget-token-reveal-dismiss')) {
+    document.getElementById('widget-token-reveal-dismiss').addEventListener('click', () => {
+      wtSnippet.textContent = '';
+      wtReveal.classList.add('hidden');
+    });
+  }
+  if (document.getElementById('create-widget-token-btn')) {
+    document.getElementById('create-widget-token-btn').addEventListener('click', async () => {
+      const acc = getSelectedAccount();
+      if (!acc) return showMsg('Select a customer account first.', true);
+      try {
+        const created = await api(
+          `/api/portal/admin/chatbots/accounts/${encodeURIComponent(acc.project_slug)}/tokens`,
+          { method: 'POST', body: JSON.stringify({}) }
+        );
+        wtSnippet.textContent = created.env_snippet || `BRIVOSON_CHATBOT_TOKEN=${created.token}`;
+        wtReveal.classList.remove('hidden');
+        await loadWidgetTokens();
+      } catch (err) {
+        showMsg(err.message, true);
+      }
+    });
+  }
+  if (document.getElementById('provision-staging-btn')) {
+    document.getElementById('provision-staging-btn').addEventListener('click', async () => {
+      const acc = getSelectedAccount();
+      if (!acc) return showMsg('Select a customer account first.', true);
+      if (!confirm(`Generate a fresh chat:widget token for ${acc.project_name}, write it to ${acc.project_slug}-staging .env.local over localhost, and restart ${acc.project_slug}-staging?`)) {
+        return;
+      }
+      try {
+        const res = await api(
+          `/api/portal/admin/chatbots/accounts/${encodeURIComponent(acc.project_slug)}/provision`,
+          { method: 'POST', body: JSON.stringify({ env: 'staging' }) }
+        );
+        showMsg(
+          `Provisioned ${res.bot_slug} to ${res.target} (${res.env_file}, token ${res.token_prefix}…, restarted=${res.restarted}).`
+        );
+        await loadWidgetTokens();
+      } catch (err) {
+        showMsg(err.message, true);
+      }
+    });
+  }
+  const wtTable = document.querySelector('#widget-tokens-table tbody');
+  if (wtTable) {
+    wtTable.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-revoke-widget-token]');
+      if (!btn || !selectedSlug) return;
+      const tokenId = Number(btn.dataset.revokeWidgetToken);
+      if (!confirm('Revoke this widget API token? Any site using it will immediately stop receiving chatbot replies.')) return;
+      try {
+        await api(
+          `/api/portal/admin/chatbots/accounts/${encodeURIComponent(selectedSlug)}/tokens/${tokenId}`,
+          { method: 'DELETE' }
+        );
+        showMsg('Widget token revoked.');
+        await loadWidgetTokens();
+      } catch (err) {
+        showMsg(err.message, true);
+      }
+    });
+  }
+
   async function reloadAll(keepSlug) {
     if (keepSlug) selectedSlug = keepSlug;
     meta = await api('/api/portal/admin/chatbots/meta');
@@ -258,14 +359,14 @@
     populateDropdowns();
     renderProviders();
     renderCustomerSelector();
-    await loadFilteredBots();
+    await Promise.all([loadFilteredBots(), loadWidgetTokens()]);
   }
 
   // Customer dropdown change
   document.getElementById('customer-select').addEventListener('change', async (e) => {
     selectedSlug = e.target.value;
     renderSelectedAccountCard();
-    await loadFilteredBots();
+    await Promise.all([loadFilteredBots(), loadWidgetTokens()]);
   });
 
   // Save inline customer notes

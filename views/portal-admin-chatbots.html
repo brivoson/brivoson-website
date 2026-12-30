@@ -151,6 +151,44 @@
           </div>
         </section>
 
+        <!-- Website Widget API Tokens (per-customer chat:widget keys) -->
+        <section class="card" id="widget-tokens-section" style="margin-top:18px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+            <div>
+              <h2 style="margin:0 0 2px;" id="widget-tokens-heading">Website Widget API Tokens</h2>
+              <div class="muted" style="font-size:0.84rem;">
+                Create or revoke <code class="mono">chat:widget</code> tokens for the selected customer, or 1-click provision straight to Staging (raw key stays on VPS). Changing customer tiers later requires zero token changes.
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" id="create-widget-token-btn" class="btn btn-sm">+ Create Widget Token</button>
+              <button type="button" id="provision-staging-btn" class="btn btn-sm btn-primary">Provision to Staging</button>
+            </div>
+          </div>
+
+          <div id="widget-token-reveal" class="banner banner-ok hidden" style="margin-bottom:12px;text-align:left;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+              <strong id="widget-token-reveal-title">Widget Token Created — copy now (shown once)</strong>
+              <button type="button" id="widget-token-reveal-dismiss" class="btn btn-sm">Dismiss</button>
+            </div>
+            <div class="muted" style="font-size:0.82rem;margin-bottom:6px;">
+              Paste into <strong>VPS Dashboard</strong> (<a href="https://dashboard.brivoson.com" target="_blank" rel="noopener">dashboard.brivoson.com</a>) → select your project (e.g. <code class="mono">salas-staging</code> or <code class="mono">salas</code>) → <strong>.env.local</strong>, then restart the service:
+            </div>
+            <pre id="widget-token-snippet" class="mono" style="margin:0;padding:10px;background:#0d1117;border-radius:6px;overflow-x:auto;font-size:0.82rem;"></pre>
+          </div>
+
+          <div class="table-wrap">
+            <table class="data-table" id="widget-tokens-table">
+              <thead>
+                <tr><th>Label</th><th>Prefix</th><th>Last Used</th><th>Status</th><th></th></tr>
+              </thead>
+              <tbody>
+                <tr><td colspan="5" class="muted">Select a customer account above.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
         <!-- Encrypted LLM Provider Keys -->
         <section class="card" style="margin-top:18px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">

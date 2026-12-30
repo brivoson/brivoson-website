@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const express = require('express');
 const { db } = require('../lib/db');
 const { requireAuth, requirePermission } = require('../lib/auth');
-const { logAudit } = require('../lib/tokens');
+const { createApiToken, hasPermission, listTokens, revokeApiToken, logAudit } = require('../lib/tokens');
 const { encryptSecret, decryptSecret, maskKeyHint } = require('../lib/cryptoSecrets');
 const { listExternalSecrets } = require('../lib/externalSecrets');
 const { SKILL_CATALOG, SKILL_BY_KEY, summarizeSkillConfig } = require('../lib/chatbotSkills');
@@ -846,6 +846,161 @@ function createAdminChatbotsRouter(cfg = {}) {
         messages: msgStmt.all(c.id),
       }))
     );
+  });
+
+  // GET /api/portal/admin/chatbots/accounts/:projectSlug/tokens — list active chat:widget project tokens
+  router.get('/accounts/:projectSlug/tokens', (req, res) => {
+    const projectSlug = String(req.params.projectSlug || '').trim();
+    const all = listTokens({ kind: 'project', projectSlug, includeRevoked: false });
+    const widgetTokens = all.filter((t) => Array.isArray(t.scopes) && t.scopes.includes('chat:widget'));
+    res.json(widgetTokens);
+  });
+
+  // POST /api/portal/admin/chatbots/accounts/:projectSlug/tokens — create a chat:widget project token right from Chatbots page
+  router.post('/accounts/:projectSlug/tokens', (req, res) => {
+    if (!hasPermission(req.user, 'tokens:manage_project', req.tokenScopes)) {
+      return res.status(403).json({ error: 'missing permission: tokens:manage_project' });
+    }
+    const projectSlug = String(req.params.projectSlug || '').trim();
+    const proj = db.prepare('SELECT slug, name FROM portal_projects WHERE slug = ?').get(projectSlug);
+    if (!proj) return res.status(404).json({ error: `project not found: ${projectSlug}` });
+
+    const label = String(req.body?.name || `${proj.name} Chatbot Widget`).trim().slice(0, 100);
+    const bot = db
+      .prepare('SELECT slug FROM chatbots WHERE project_slug = ? AND enabled = 1 ORDER BY id ASC LIMIT 1')
+      .get(projectSlug);
+    const botSlug = String(req.body?.bot_slug || bot?.slug || '').trim();
+
+    const created = createApiToken({
+      kind: 'project',
+      name: label,
+      projectSlug,
+      scopes: ['chat:widget'],
+      allowedOrigins: [],
+      expiresInDays: null,
+      createdBy: req.user.id,
+    });
+
+    logAudit(req, {
+      action: 'token.create',
+      targetType: 'api_token',
+      targetId: String(created.record.id),
+      details: { kind: 'project', project_slug: projectSlug, scopes: ['chat:widget'], source: 'chatbots_page' },
+    });
+
+    res.status(201).json({
+      ...created,
+      bot_slug: botSlug,
+      env_snippet: `BRIVOSON_CHATBOT_TOKEN=${created.token}${botSlug ? `\nBRIVOSON_CHATBOT_SLUG=${botSlug}` : ''}`,
+    });
+  });
+
+  // DELETE /api/portal/admin/chatbots/accounts/:projectSlug/tokens/:tokenId — revoke a chat:widget project token
+  router.delete('/accounts/:projectSlug/tokens/:tokenId', (req, res) => {
+    if (!hasPermission(req.user, 'tokens:manage_project', req.tokenScopes)) {
+      return res.status(403).json({ error: 'missing permission: tokens:manage_project' });
+    }
+    const projectSlug = String(req.params.projectSlug || '').trim();
+    const tokenId = Number(req.params.tokenId);
+    if (!Number.isInteger(tokenId) || tokenId <= 0) return res.status(400).json({ error: 'invalid token id' });
+
+    const existing = listTokens({ kind: 'project', projectSlug, includeRevoked: true }).find((t) => t.id === tokenId);
+    if (!existing) return res.status(404).json({ error: 'project token not found' });
+
+    const revoked = revokeApiToken(tokenId);
+    logAudit(req, {
+      action: 'token.revoke',
+      targetType: 'api_token',
+      targetId: String(tokenId),
+      details: { project_slug: projectSlug, source: 'chatbots_page' },
+    });
+    res.json(revoked);
+  });
+
+  // POST /api/portal/admin/chatbots/accounts/:projectSlug/provision — server-to-server widget provisioning
+  // Generates a bv_prj_ chat:widget token and pushes ONLY BRIVOSON_CHATBOT_TOKEN + BRIVOSON_CHATBOT_SLUG
+  // to the target staging/prod service over localhost (127.0.0.1:3010), then restarts it. Raw token never leaves VPS.
+  router.post('/accounts/:projectSlug/provision', async (req, res) => {
+    if (!hasPermission(req.user, 'tokens:manage_project', req.tokenScopes)) {
+      return res.status(403).json({ error: 'missing permission: tokens:manage_project' });
+    }
+    if (!hasPermission(req.user, 'deploy:trigger', req.tokenScopes)) {
+      return res.status(403).json({ error: 'missing permission: deploy:trigger' });
+    }
+
+    const deployKey = (cfg.dashboardDeployApiKey || process.env.DASHBOARD_DEPLOY_API_KEY || '').trim();
+    const baseUrl = (cfg.dashboardBaseUrl || process.env.DASHBOARD_BASE_URL || 'http://127.0.0.1:3010').replace(/\/+$/, '');
+    if (!deployKey) {
+      return res.status(503).json({ error: 'dashboard deploy proxy not configured (missing DASHBOARD_DEPLOY_API_KEY)' });
+    }
+
+    const projectSlug = String(req.params.projectSlug || '').trim();
+    const proj = db.prepare('SELECT slug, name FROM portal_projects WHERE slug = ?').get(projectSlug);
+    if (!proj) return res.status(404).json({ error: `project not found: ${projectSlug}` });
+
+    const env = String(req.body?.env || 'staging').trim().toLowerCase();
+    if (env !== 'staging' && env !== 'prod') {
+      return res.status(400).json({ error: 'env must be "staging" or "prod"' });
+    }
+    const targetDeployId = env === 'staging' ? `${projectSlug}-staging` : projectSlug;
+
+    const requestedSlug = String(req.body?.botSlug || '').trim();
+    const bot = requestedSlug
+      ? db.prepare('SELECT slug FROM chatbots WHERE project_slug = ? AND slug = ? AND enabled = 1').get(projectSlug, requestedSlug)
+      : db.prepare('SELECT slug FROM chatbots WHERE project_slug = ? AND enabled = 1 ORDER BY id ASC LIMIT 1').get(projectSlug);
+    if (!bot) {
+      return res.status(404).json({ error: `no active chatbot found for "${projectSlug}"` });
+    }
+
+    const created = createApiToken({
+      kind: 'project',
+      name: `${proj.name} Widget (${targetDeployId})`,
+      projectSlug,
+      scopes: ['chat:widget'],
+      allowedOrigins: [],
+      expiresInDays: null,
+      createdBy: req.user.id,
+    });
+
+    let upstream;
+    try {
+      upstream = await fetchFn(`${baseUrl}/api/deploy/${encodeURIComponent(targetDeployId)}/sync-chatbot-env`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${deployKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ token: created.token, slug: bot.slug }),
+      });
+    } catch (err) {
+      revokeApiToken(created.record.id);
+      return res.status(502).json({ error: `failed to reach local dashboard: ${err.message}` });
+    }
+
+    const data = await upstream.json().catch(() => ({}));
+    if (!upstream.ok) {
+      revokeApiToken(created.record.id);
+      return res.status(upstream.status).json({ error: data.error || `dashboard sync failed (${upstream.status})` });
+    }
+
+    logAudit(req, {
+      action: 'chatbot.provision',
+      targetType: 'project',
+      targetId: targetDeployId,
+      details: { project_slug: projectSlug, env, bot_slug: bot.slug, token_id: created.record.id, restarted: Boolean(data.restarted) },
+    });
+
+    res.status(201).json({
+      ok: true,
+      project_slug: projectSlug,
+      env,
+      target: targetDeployId,
+      bot_slug: bot.slug,
+      token_id: created.record.id,
+      token_prefix: created.record.token_prefix,
+      env_file: data.envFile,
+      restarted: Boolean(data.restarted),
+    });
   });
 
   // GET /api/portal/admin/chatbots/:id/leads

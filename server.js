@@ -16,6 +16,7 @@ const portalRoutes = require('./routes/portal');
 const adminWikiRoutes = require('./routes/admin-wiki');
 const adminTokensRoutes = require('./routes/admin-tokens');
 const createDeployRouter = require('./routes/admin-deploy');
+const createOpsRouter = require('./routes/admin-ops');
 const adminTasksRoutes = require('./routes/admin-tasks');
 const createAdminDocumentsRouter = require('./routes/admin-documents');
 const createSignPublicRouter = require('./routes/sign-public');
@@ -376,6 +377,7 @@ function createApp(overrides = {}) {
   });
   app.use('/api/portal/admin/tokens', adminTokensRoutes);
   app.use('/api/portal/admin/deploy', createDeployRouter(cfg));
+  app.use('/api/portal/admin/ops', createOpsRouter(cfg));
   app.use('/api/portal/admin/tasks', adminTasksRoutes);
   app.use('/api/portal/admin/documents', createAdminDocumentsRouter({ cfg, mailer }));
   app.use('/api/sign', createSignPublicRouter({ cfg, mailer }));

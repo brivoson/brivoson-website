@@ -64,6 +64,7 @@
             </p>
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" id="sync-models-btn" class="btn btn-sm">Sync Models</button>
             <button type="button" id="new-account-btn" class="btn btn-sm">+ New Customer Account</button>
             <button type="button" id="new-provider-btn" class="btn btn-sm">+ Add LLM Key</button>
             <button type="button" id="new-bot-btn" class="btn btn-sm btn-primary">+ New Chatbot</button>
@@ -338,7 +339,7 @@ Content-Type: application/json
           </div>
           <div class="field">
             <label for="am-fallback">Fallback Model ID</label>
-            <input id="am-fallback" type="text" value="google/gemini-2.5-flash-lite" />
+            <input id="am-fallback" type="text" value="qwen/qwen3.7-flash" />
           </div>
         </div>
         <div class="field">
@@ -410,8 +411,9 @@ Content-Type: application/json
             <select id="bm-provider"><option value="">— Inherit Customer Account Default Key —</option></select>
           </div>
           <div class="field">
-            <label for="bm-model">Model ID</label>
-            <input id="bm-model" type="text" required value="google/gemini-2.5-flash" placeholder="e.g. google/gemini-2.5-flash" />
+            <label for="bm-model-select">Model</label>
+            <select id="bm-model-select"></select>
+            <input id="bm-model" type="text" required value="qwen/qwen3.7-flash" placeholder="e.g. qwen/qwen3.7-flash" class="hidden" style="margin-top:6px;" />
           </div>
         </div>
         <div class="form-grid-2">

@@ -124,10 +124,21 @@ function createAdminChatbotsRouter(cfg = {}) {
       .all()
       .map(hydrateAccount);
 
+    const models = db
+      .prepare('SELECT * FROM chatbot_models WHERE is_active = 1 ORDER BY sort_order ASC, input_per_m ASC')
+      .all()
+      .map((m) => ({
+        ...m,
+        supports_tools: Boolean(m.supports_tools),
+        supports_vision: Boolean(m.supports_vision),
+        is_active: Boolean(m.is_active),
+      }));
+
     res.json({
       projects,
       providers,
       accounts,
+      models,
       externalSecrets: listExternalSecrets(),
       providerTypes: VALID_PROVIDERS,
       tierPresets: TIER_ALLOWANCES,
@@ -138,6 +149,61 @@ function createAdminChatbotsRouter(cfg = {}) {
         fields: s.fields,
       })),
     });
+  });
+
+  // GET /api/portal/admin/chatbots/models — list DB-backed curated model catalog
+  router.get('/models', (_req, res) => {
+    res.json(
+      db.prepare('SELECT * FROM chatbot_models ORDER BY is_active DESC, sort_order ASC, input_per_m ASC').all()
+    );
+  });
+
+  // POST /api/portal/admin/chatbots/models/sync — refresh live pricing & retirement status from OpenRouter
+  router.post('/models/sync', async (req, res) => {
+    try {
+      const orRes = await fetchFn('https://openrouter.ai/api/v1/models');
+      if (!orRes.ok) return res.status(502).json({ error: `OpenRouter models API error (${orRes.status})` });
+      const orJson = await orRes.json();
+      const liveMap = new Map((orJson.data || []).map((m) => [m.id, m]));
+
+      const dbModels = db.prepare('SELECT * FROM chatbot_models').all();
+      let updated = 0;
+      const retired = [];
+      const updStmt = db.prepare(
+        `UPDATE chatbot_models
+         SET input_per_m = ?, output_per_m = ?, supports_tools = ?, supports_vision = ?, is_active = ?, updated_at = datetime('now')
+         WHERE id = ?`
+      );
+
+      for (const row of dbModels) {
+        const live = liveMap.get(row.model_id);
+        if (!live) {
+          updStmt.run(row.input_per_m, row.output_per_m, row.supports_tools, row.supports_vision, 0, row.id);
+          retired.push(row.model_id);
+        } else {
+          const inM = Number((Number(live.pricing?.prompt || 0) * 1_000_000).toFixed(4));
+          const outM = Number((Number(live.pricing?.completion || 0) * 1_000_000).toFixed(4));
+          const tools = (live.supported_parameters || []).includes('tools') ? 1 : 0;
+          const vision = (live.architecture?.input_modalities || []).includes('image') ? 1 : 0;
+          updStmt.run(inM, outM, tools, vision, 1, row.id);
+          updated += 1;
+        }
+      }
+
+      const activeBots = db.prepare('SELECT id, slug, project_slug, model_id FROM chatbots WHERE enabled = 1').all();
+      const botsWithRetiredModels = activeBots.filter((b) => !liveMap.has(b.model_id));
+
+      logAudit(req, {
+        action: 'chatbot.models.sync',
+        targetType: 'chatbot_models',
+        targetId: 'openrouter',
+        details: { updated, retired_count: retired.length, bots_affected: botsWithRetiredModels.length },
+      });
+
+      res.json({ ok: true, updated, retired, botsWithRetiredModels });
+    } catch (err) {
+      res.status(502).json({ error: `Model sync failed: ${err.message}` });
+    }
   });
 
   // --- Encrypted LLM Provider Keys ---

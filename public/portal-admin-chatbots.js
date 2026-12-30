@@ -81,6 +81,18 @@
       '<option value="">— Inherit Customer Account Default Key —</option>' + providerOptions;
     document.getElementById('am-provider').innerHTML =
       '<option value="">— None —</option>' + providerOptions;
+
+    const modelSel = document.getElementById('bm-model-select');
+    if (modelSel) {
+      const models = meta.models || [];
+      modelSel.innerHTML =
+        models
+          .map((m) => {
+            const caps = [m.supports_tools ? 'Tools' : '', m.supports_vision ? 'Vision' : ''].filter(Boolean).join('+');
+            return `<option value="${esc(m.model_id)}">${esc(m.label)} ($${m.input_per_m}/$${m.output_per_m} · ${caps})</option>`;
+          })
+          .join('') + '<option value="__custom__">Custom model ID…</option>';
+    }
   }
 
   function renderCustomerSelector() {
@@ -609,12 +621,43 @@
 
   // Bot modal
   const bm = document.getElementById('bot-modal');
+  const bmModelSel = document.getElementById('bm-model-select');
+  const bmModelInput = document.getElementById('bm-model');
+
+  function syncModelPicker(modelId) {
+    if (!bmModelSel || !bmModelInput) return;
+    const target = String(modelId || 'qwen/qwen3.7-flash').trim();
+    const hasOption = Array.from(bmModelSel.options).some((o) => o.value === target);
+    if (hasOption) {
+      bmModelSel.value = target;
+      bmModelInput.value = target;
+      bmModelInput.classList.add('hidden');
+    } else {
+      bmModelSel.value = '__custom__';
+      bmModelInput.value = target;
+      bmModelInput.classList.remove('hidden');
+    }
+  }
+
+  if (bmModelSel) {
+    bmModelSel.addEventListener('change', () => {
+      if (bmModelSel.value === '__custom__') {
+        bmModelInput.classList.remove('hidden');
+        bmModelInput.focus();
+      } else {
+        bmModelInput.value = bmModelSel.value;
+        bmModelInput.classList.add('hidden');
+      }
+    });
+  }
+
   document.getElementById('new-bot-btn').addEventListener('click', () => {
     document.getElementById('bm-heading').textContent = 'New Customer Chatbot';
     document.getElementById('bm-id').value = '';
     document.getElementById('bot-form').reset();
     document.getElementById('bm-project').disabled = false;
     if (selectedSlug) document.getElementById('bm-project').value = selectedSlug;
+    syncModelPicker('qwen/qwen3.7-flash');
     bm.classList.remove('hidden');
   });
   document.getElementById('bm-close').addEventListener('click', () => bm.classList.add('hidden'));
@@ -759,7 +802,7 @@
       document.getElementById('bm-project').disabled = true;
       document.getElementById('bm-name').value = bot.name;
       document.getElementById('bm-provider').value = bot.provider_secret_id ? String(bot.provider_secret_id) : '';
-      document.getElementById('bm-model').value = bot.model_id;
+      syncModelPicker(bot.model_id);
       document.getElementById('bm-limit').value = String(bot.monthly_message_limit || 0);
       document.getElementById('bm-wiki').checked = Boolean(bot.include_project_wiki);
       document.getElementById('bm-enabled').checked = Boolean(bot.enabled);
@@ -779,6 +822,29 @@
       }
     }
   });
+
+  const syncModelsBtn = document.getElementById('sync-models-btn');
+  if (syncModelsBtn) {
+    syncModelsBtn.addEventListener('click', async () => {
+      syncModelsBtn.disabled = true;
+      syncModelsBtn.textContent = 'Syncing…';
+      try {
+        const res = await api('/api/portal/admin/chatbots/models/sync', { method: 'POST' });
+        const retiredNote = res.retired && res.retired.length ? ` Retired: ${res.retired.join(', ')}.` : '';
+        const botWarn =
+          res.botsWithRetiredModels && res.botsWithRetiredModels.length
+            ? ` WARNING: ${res.botsWithRetiredModels.map((b) => `${b.slug} (${b.model_id})`).join(', ')} use retired models!`
+            : '';
+        showMsg(`Synced ${res.updated} models from OpenRouter.${retiredNote}${botWarn}`, Boolean(botWarn));
+        await reloadAll(selectedSlug);
+      } catch (err) {
+        showMsg(err.message, true);
+      } finally {
+        syncModelsBtn.disabled = false;
+        syncModelsBtn.textContent = 'Sync Models';
+      }
+    });
+  }
 
   await reloadAll();
 })();

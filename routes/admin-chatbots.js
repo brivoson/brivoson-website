@@ -745,6 +745,109 @@ function createAdminChatbotsRouter(cfg = {}) {
     }
   });
 
+  // GET /api/portal/admin/chatbots/providers/:id/credits — live provider credit check (OpenRouter)
+  router.get('/providers/:id/credits', async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'invalid provider key id' });
+    const row = db
+      .prepare('SELECT id, label, provider, encrypted_key, key_hint FROM chatbot_provider_keys WHERE id = ?')
+      .get(id);
+    if (!row) return res.status(404).json({ error: 'provider key not found' });
+    if (row.provider !== 'openrouter') {
+      return res.json({
+        id: row.id,
+        label: row.label,
+        provider: row.provider,
+        key_hint: row.key_hint,
+        supported: false,
+        note: `Live balance lookup is currently supported for OpenRouter keys (this key is ${row.provider}).`,
+      });
+    }
+
+    let rawKey;
+    try {
+      rawKey = decryptSecret(row.encrypted_key);
+    } catch {
+      return res.status(500).json({ error: 'failed to decrypt stored provider key' });
+    }
+
+    try {
+      const [creditsRes, keyRes] = await Promise.all([
+        fetchFn('https://openrouter.ai/api/v1/credits', {
+          headers: { Authorization: `Bearer ${rawKey}` },
+        }),
+        fetchFn('https://openrouter.ai/api/v1/auth/key', {
+          headers: { Authorization: `Bearer ${rawKey}` },
+        }),
+      ]);
+      const creditsJson = await creditsRes.json().catch(() => ({}));
+      const keyJson = await keyRes.json().catch(() => ({}));
+
+      if (!creditsRes.ok && !keyRes.ok) {
+        return res.status(502).json({
+          error: creditsJson?.error?.message || keyJson?.error?.message || `OpenRouter error (${creditsRes.status})`,
+        });
+      }
+
+      const cData = creditsJson?.data || {};
+      const kData = keyJson?.data || {};
+      const totalCredits = typeof cData.total_credits === 'number' ? cData.total_credits : null;
+      const totalUsage = typeof cData.total_usage === 'number' ? cData.total_usage : (typeof kData.usage === 'number' ? kData.usage : null);
+      const remainingUsd =
+        totalCredits !== null && totalUsage !== null
+          ? Math.max(0, Number((totalCredits - totalUsage).toFixed(4)))
+          : typeof kData.limit_remaining === 'number'
+          ? Number(kData.limit_remaining.toFixed(4))
+          : null;
+
+      res.json({
+        id: row.id,
+        label: row.label,
+        provider: row.provider,
+        key_hint: row.key_hint,
+        supported: true,
+        total_credits_usd: totalCredits,
+        total_usage_usd: totalUsage,
+        remaining_usd: remainingUsd,
+        key_limit_usd: typeof kData.limit === 'number' ? kData.limit : null,
+        key_limit_remaining_usd: typeof kData.limit_remaining === 'number' ? kData.limit_remaining : null,
+        is_free_tier: Boolean(kData.is_free_tier),
+      });
+    } catch (err) {
+      res.status(502).json({ error: `OpenRouter lookup failed: ${err.message}` });
+    }
+  });
+
+  // GET /api/portal/admin/chatbots/:id/conversations — recent customer chat transcripts
+  router.get('/:id/conversations', (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'invalid chatbot id' });
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit || 10) || 10));
+    const convs = db
+      .prepare(
+        `SELECT id, public_id, visitor_ip, created_at
+         FROM chatbot_conversations
+         WHERE chatbot_id = ?
+         ORDER BY id DESC
+         LIMIT ?`
+      )
+      .all(id, limit);
+
+    const msgStmt = db.prepare(
+      `SELECT role, content, created_at
+       FROM chatbot_messages
+       WHERE conversation_id = ?
+       ORDER BY id ASC`
+    );
+
+    res.json(
+      convs.map((c) => ({
+        ...c,
+        messages: msgStmt.all(c.id),
+      }))
+    );
+  });
+
   // GET /api/portal/admin/chatbots/:id/leads
   router.get('/:id/leads', (req, res) => {
     const id = Number(req.params.id);

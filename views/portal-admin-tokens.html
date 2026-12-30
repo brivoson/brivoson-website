@@ -297,6 +297,52 @@
     </div>
   </div>
 
+  <!-- Edit Token Modal (scopes, label, origins, expiration without revoking) -->
+  <div id="edit-token-modal" class="modal-backdrop hidden">
+    <div class="modal-box" style="max-width:620px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+        <h2 style="margin:0;">Edit API Token</h2>
+        <button type="button" class="btn btn-sm" id="et-close">✕</button>
+      </div>
+      <p class="muted" id="et-desc" style="margin-top:0;"></p>
+      <form id="edit-token-form">
+        <input type="hidden" id="et-id" />
+        <div class="form-grid-2">
+          <div class="field">
+            <label for="et-name">Label</label>
+            <input id="et-name" type="text" required maxlength="100" />
+          </div>
+          <div class="field">
+            <label for="et-expires">Expiration</label>
+            <select id="et-expires">
+              <option value="keep">Keep current expiration</option>
+              <option value="never">No expiration (never expires)</option>
+              <option value="30">Refresh: 30 days from today</option>
+              <option value="90">Refresh: 90 days from today</option>
+              <option value="180">Refresh: 180 days from today</option>
+              <option value="365">Refresh: 1 year from today</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field hidden" id="et-origins-wrap">
+          <label for="et-origins">Allowed Origins (one per line, optional)</label>
+          <textarea id="et-origins" rows="2" placeholder="https://salasmobilemechanic.com"></textarea>
+        </div>
+
+        <div class="field">
+          <label>Scopes</label>
+          <div id="et-scopes" class="scope-grid"></div>
+        </div>
+
+        <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:16px;">
+          <button type="button" class="btn" id="et-cancel">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="et-submit">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Rotate Token Modal -->
   <div id="rotate-token-modal" class="modal-backdrop hidden">
     <div class="modal-box" style="max-width:480px;">

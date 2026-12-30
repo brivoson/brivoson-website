@@ -166,6 +166,7 @@
           t.status === 'revoked'
             ? '<span class="muted" style="font-size:0.8rem;">Revoked</span>'
             : `<div style="display:flex;gap:6px;justify-content:flex-end;">
+                 <button type="button" class="btn btn-sm" data-edit-id="${t.id}">Edit</button>
                  <button type="button" class="btn btn-sm" data-rotate-id="${t.id}">Rotate</button>
                  <button type="button" class="btn btn-sm btn-danger" data-revoke-id="${t.id}">Revoke</button>
                </div>`;
@@ -271,7 +272,80 @@
     }
   });
 
-  // Rotate & Revoke handlers
+  // Edit, Rotate & Revoke handlers
+  const editModal = document.getElementById('edit-token-modal');
+  const etScopesEl = document.getElementById('et-scopes');
+  const etOriginsWrap = document.getElementById('et-origins-wrap');
+  function closeEdit() {
+    editModal.classList.add('hidden');
+  }
+  document.getElementById('et-close').addEventListener('click', closeEdit);
+  document.getElementById('et-cancel').addEventListener('click', closeEdit);
+
+  function openEditModal(t) {
+    clearMsg();
+    document.getElementById('et-id').value = String(t.id);
+    document.getElementById('et-name').value = t.name || '';
+    document.getElementById('et-expires').value = 'keep';
+    const currentExp = t.expires_at ? `Current expiry: ${t.expires_at} UTC` : 'Currently set to never expire';
+    document.getElementById('et-desc').textContent = `Update scopes or expiration for "${t.name}" (${t.token_prefix}…) without rotating the key. ${currentExp}.`;
+
+    const isProject = t.kind === 'project';
+    etOriginsWrap.classList.toggle('hidden', !isProject);
+    document.getElementById('et-origins').value = isProject ? (t.allowed_origins || []).join('\n') : '';
+
+    const allowedSet = isProject
+      ? new Set(['chat:widget', 'wiki:read'])
+      : new Set(meta.userPermissions || []);
+    const existingSet = new Set(t.scopes || []);
+    const options = (meta.permissions || []).filter((p) => allowedSet.has(p.key));
+    etScopesEl.innerHTML = options
+      .map(
+        (p) => `<label class="scope-option">
+          <input type="checkbox" name="et-scope" value="${esc(p.key)}"${existingSet.has(p.key) ? ' checked' : ''} />
+          <span>
+            <strong class="mono">${esc(p.key)}</strong>
+            <span class="scope-option-desc">${esc(p.description)}</span>
+          </span>
+        </label>`
+      )
+      .join('');
+
+    editModal.classList.remove('hidden');
+  }
+
+  document.getElementById('edit-token-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    clearMsg();
+    const id = Number(document.getElementById('et-id').value);
+    const t = tokens.find((x) => x.id === id);
+    const name = document.getElementById('et-name').value.trim();
+    const scopes = Array.from(etScopesEl.querySelectorAll('input[name="et-scope"]:checked')).map((el) => el.value);
+    const expChoice = document.getElementById('et-expires').value;
+
+    const payload = { name, scopes };
+    if (t && t.kind === 'project') {
+      payload.allowed_origins = document.getElementById('et-origins').value;
+    }
+    if (expChoice === 'never') {
+      payload.clear_expiration = true;
+    } else if (expChoice !== 'keep') {
+      payload.expires_in_days = Number(expChoice);
+    }
+
+    try {
+      const updated = await api(`/api/portal/admin/tokens/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+      });
+      closeEdit();
+      showMsg(`Updated token "${updated.name}" (${updated.scopes.length} scopes).`);
+      await Promise.all([loadTokens(), loadAudit()]);
+    } catch (err) {
+      showMsg(err.message, true);
+    }
+  });
+
   const rotateModal = document.getElementById('rotate-token-modal');
   function closeRotate() {
     rotateModal.classList.add('hidden');
@@ -280,6 +354,14 @@
   document.getElementById('rt-cancel').addEventListener('click', closeRotate);
 
   document.querySelector('#tokens-table tbody').addEventListener('click', async (e) => {
+    const editBtn = e.target.closest('[data-edit-id]');
+    if (editBtn) {
+      const id = Number(editBtn.dataset.editId);
+      const t = tokens.find((x) => x.id === id);
+      if (t) openEditModal(t);
+      return;
+    }
+
     const rotBtn = e.target.closest('[data-rotate-id]');
     if (rotBtn) {
       const id = Number(rotBtn.dataset.rotateId);

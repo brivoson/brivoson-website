@@ -11,6 +11,7 @@ const {
   listTokens,
   getTokenRecordById,
   createApiToken,
+  updateApiToken,
   rotateApiToken,
   revokeApiToken,
   logAudit,
@@ -201,6 +202,108 @@ function canManageTargetToken(req, record) {
   }
   return hasPermission(req.user, 'tokens:manage_all', req.tokenScopes);
 }
+
+// PATCH /api/portal/admin/tokens/:id — edit scopes, label, origins, or expiration without revoking/rotating.
+router.patch('/:id', requireAuth, (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'invalid token id' });
+
+  const existing = getTokenRecordById(id);
+  if (!existing) return res.status(404).json({ error: 'token not found' });
+  if (!canManageTargetToken(req, existing)) {
+    return res.status(403).json({ error: 'not authorized to edit this token' });
+  }
+  if (existing.status === 'revoked') {
+    return res.status(409).json({ error: 'cannot edit a revoked token' });
+  }
+
+  const {
+    name: rawName,
+    scopes: rawScopes,
+    allowed_origins: rawOrigins,
+    expires_in_days: rawExpires,
+    clear_expiration: clearExpiration = false,
+  } = req.body || {};
+
+  let nextName;
+  if (rawName !== undefined) {
+    nextName = String(rawName).trim();
+    if (!nextName || nextName.length > 100) {
+      return res.status(400).json({ error: 'token name must be 1-100 characters' });
+    }
+  }
+
+  let nextScopes;
+  if (rawScopes !== undefined) {
+    nextScopes = Array.isArray(rawScopes)
+      ? [...new Set(rawScopes.map((s) => String(s).trim()).filter(Boolean))]
+      : [];
+    if (nextScopes.length === 0) {
+      return res.status(400).json({ error: 'select at least one scope' });
+    }
+    const unknown = nextScopes.filter((s) => !ALL_PERMISSION_KEYS.has(s));
+    if (unknown.length > 0) {
+      return res.status(400).json({ error: `unknown scope(s): ${unknown.join(', ')}` });
+    }
+    if (existing.kind === 'project') {
+      const disallowed = nextScopes.filter((s) => !PROJECT_ALLOWED_SCOPES.has(s));
+      if (disallowed.length > 0) {
+        return res.status(400).json({
+          error: `project tokens cannot hold scope(s): ${disallowed.join(', ')}`,
+        });
+      }
+    } else {
+      const callerPerms = new Set(getUserPermissions(req.user));
+      const disallowed = nextScopes.filter((s) => !callerPerms.has(s));
+      if (disallowed.length > 0) {
+        return res.status(403).json({
+          error: `you cannot grant scope(s) you do not hold: ${disallowed.join(', ')}`,
+        });
+      }
+    }
+  }
+
+  let nextOrigins;
+  if (rawOrigins !== undefined && existing.kind === 'project') {
+    nextOrigins = Array.isArray(rawOrigins)
+      ? rawOrigins.map((o) => String(o).trim()).filter(Boolean)
+      : String(rawOrigins || '')
+          .split(/[\n,]+/)
+          .map((o) => o.trim())
+          .filter(Boolean);
+  }
+
+  let expiresInDays;
+  if (!clearExpiration && rawExpires !== undefined && rawExpires !== null && rawExpires !== '') {
+    const n = Number(rawExpires);
+    if (!Number.isFinite(n) || n <= 0 || n > 3650) {
+      return res.status(400).json({ error: 'expires_in_days must be between 1 and 3650' });
+    }
+    expiresInDays = n;
+  }
+
+  const updated = updateApiToken(id, {
+    name: nextName,
+    scopes: nextScopes,
+    allowedOrigins: nextOrigins,
+    expiresInDays,
+    clearExpiration: Boolean(clearExpiration),
+  });
+
+  logAudit(req, {
+    action: 'token.update',
+    targetType: 'api_token',
+    targetId: String(id),
+    details: {
+      name: updated.name,
+      scopes: updated.scopes,
+      expires_at: updated.expires_at,
+      clear_expiration: Boolean(clearExpiration),
+    },
+  });
+
+  res.json(updated);
+});
 
 // POST /api/portal/admin/tokens/:id/rotate — issue replacement token; optionally keep old token valid for grace_hours.
 router.post('/:id/rotate', requireAuth, (req, res) => {

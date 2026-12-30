@@ -4,7 +4,21 @@ const { hasPermission, logAudit } = require('../lib/tokens');
 
 // Company projects deployable by any Admin with `deploy:trigger`.
 const COMPANY_DEPLOY_PROJECTS = [
-  { id: 'brivoson-website', aliases: ['brivoson', 'brivoson-website'], name: 'Brivoson Website (brivoson.com)', env: 'prod' },
+  {
+    id: 'brivoson-website',
+    aliases: ['brivoson', 'brivoson-website'],
+    name: 'Brivoson Website (brivoson.com)',
+    env: 'prod',
+    stagingId: 'brivoson-staging',
+    stagingUrl: 'https://staging.brivoson.com',
+  },
+  {
+    id: 'brivoson-staging',
+    aliases: ['brivoson-staging'],
+    name: 'Brivoson Staging (staging.brivoson.com)',
+    env: 'staging',
+    stagingFor: 'brivoson-website',
+  },
   { id: 'story', aliases: ['story'], name: 'Story (unboundedtales.com)', env: 'prod' },
   {
     id: 'salas',

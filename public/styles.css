@@ -2073,6 +2073,37 @@ textarea:focus-visible {
   color: #cbd5e1;
 }
 
+.tier-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1.5rem;
+}
+
+.tier-card {
+  display: block;
+  padding: 0.95rem 1.15rem;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
+
+.tier-card:hover,
+.tier-card:focus-visible {
+  border-color: #fbbf24;
+}
+
+.tier-card strong {
+  display: block;
+  font-family: var(--font-mono);
+  color: #fbbf24;
+}
+
+.tier-card span {
+  font-size: 0.85rem;
+  color: #cbd5e1;
+}
+
 /* Seamless Borderless Hero Visual (Tall 3:4 Portrait, Melts into #0b1120 Blueprint Grid) */
 .hero-blend {
   position: relative;
@@ -2524,4 +2555,49 @@ textarea:focus-visible {
 :root[data-theme="dark"] .form-status--error {
   color: #fca5a5;
   border-color: rgba(248, 113, 113, 0.35);
+}
+
+/* Mockup: free bill review */
+.hero-note { font-size: 0.9rem; color: #cbd5e1; margin: 0; }
+.mock-h2 { font-family: var(--font-serif); color: #ffffff; margin-bottom: 1.5rem; }
+@media (min-width: 900px) {
+  .tier-strip--row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+/* Mockup: business map teaser */
+.map-stats { display: flex; flex-wrap: wrap; gap: 1.5rem; list-style: none; padding: 0; margin: 1.25rem 0 1.5rem; }
+.map-stats strong { display: block; font-family: var(--font-serif); font-size: 2rem; color: var(--copper); }
+.map-teaser { display: block; background: #0b1120; border-radius: var(--radius-sm); border: 1px solid rgba(245, 158, 11, 0.3); padding: 0.75rem; }
+.map-teaser:hover, .map-teaser:focus-visible { border-color: #fbbf24; }
+.map-teaser svg { display: block; width: 100%; height: auto; }
+.map-teaser__links path { stroke: #fbbf24; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 3 11; animation: map-flow 1.2s linear infinite; }
+.map-teaser__rooms rect { fill: #16213a; stroke: #475569; stroke-width: 2; }
+.map-teaser__labels text, .map-teaser__hub { fill: #f8fafc; font-size: 15px; font-weight: 600; text-anchor: middle; }
+.map-teaser__ring { fill: none; stroke: #fbbf24; transform-origin: 220px 150px; animation: map-ring 2.6s ease-out infinite; }
+@keyframes map-flow { to { stroke-dashoffset: -28; } }
+@keyframes map-ring { from { transform: scale(1); opacity: 0.8; } to { transform: scale(1.9); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .map-teaser__links path, .map-teaser__ring { animation: none; } }
+
+/* Mockup: unknown-savings chart */
+.mystery { margin: 0; padding: 1.5rem; border-radius: var(--radius-sm); background: #f8fafc; color: #0f172a; text-align: center; }
+.mystery figcaption { font-family: var(--font-serif); font-size: 1.8rem; font-weight: 700; margin-bottom: 1rem; }
+.mystery__chart { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.mystery p { margin: 1rem 0 0.25rem; color: #475569; font-size: 0.9rem; }
+.mystery a { display: inline-block; margin-top: 1rem; color: #b45309; font-weight: 700; }
+.mystery__col { display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.85rem; }
+.mystery__track { height: 190px; display: flex; flex-direction: column; }
+.mystery__saved { flex: 1; min-height: 0; overflow: hidden; display: flex; align-items: center; justify-content: center; border-radius: 8px 8px 0 0; background: #10b981; color: #fff; font-size: 1.5rem; font-weight: 800; animation: mystery-show 0.6s ease-out 1.8s both; }
+.mystery__bar { height: var(--pay, 55%); padding: 0 4px; text-align: center; line-height: 1.3; display: flex; align-items: center; justify-content: center; border-radius: 0 0 8px 8px; background: #475569; color: #fff; animation: mystery-drop 1.2s ease-in-out 0.8s both; }
+@keyframes mystery-drop { from { height: 100%; border-radius: 8px; } to { height: var(--pay, 55%); } }
+@keyframes mystery-show { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .mystery__saved, .mystery__bar { animation: none; } }
+
+/* Mockup: "weave" logo in the header */
+.navbar .brand { color: #14307F; font-family: 'Hanken Grotesk', Arial, sans-serif; font-weight: 600; font-size: 1.5rem; letter-spacing: -0.04em; }
+:root[data-theme="dark"] .navbar .brand { color: #ffffff; }
+.brand__logo--weave {
+  background: currentColor;
+  border-radius: 0;
+  -webkit-mask: url('/logo-weave.svg') center / contain no-repeat;
+  mask: url('/logo-weave.svg') center / contain no-repeat;
 }

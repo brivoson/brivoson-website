@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<title>Mockup: your business, mapped | Brivoson</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #0b1120; color: #f8fafc; font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  header { max-width: 1500px; margin: 0 auto; padding: 1.25rem 1rem 0.5rem; }
+  h1 { font: 700 clamp(1.6rem, 3.5vw, 2.4rem)/1.15 Georgia, serif; margin: 0 0 0.25rem; }
+  h1 span { color: #fbbf24; }
+  .draft { color: #94a3b8; font-size: 0.8rem; margin: 0; }
+  .filters { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .chip { background: transparent; border: 1px solid #334155; border-radius: 999px; padding: 0.35rem 0.9rem; }
+  .chip[aria-pressed="true"] { background: #fbbf24; border-color: #fbbf24; color: #0b1120; font-weight: 600; }
+  main { max-width: 1500px; margin: 0 auto; padding: 0.5rem 1rem 1.5rem; display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 1rem; align-items: start; }
+
+  .stage { position: relative; aspect-ratio: 3 / 2; container-type: inline-size;
+    background: linear-gradient(rgba(245,158,11,.05) 1px, transparent 1px) 0 0 / 32px 32px,
+                linear-gradient(90deg, rgba(245,158,11,.05) 1px, transparent 1px) 0 0 / 32px 32px; }
+  .stage svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .zone { fill: rgba(30,41,59,.45); stroke: #334155; stroke-width: 2; }
+  .zone--out { fill: rgba(30,41,59,.18); stroke-dasharray: 8 7; }
+  .zone-label { fill: #94a3b8; font: 700 15px Consolas, monospace; letter-spacing: 2px; }
+  .art { fill: none; stroke: #475569; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+  .link { fill: none; stroke: #3b5070; stroke-width: 2; stroke-dasharray: 3 11; stroke-linecap: round; animation: flow 1.4s linear infinite; }
+  .link.on { stroke: #fbbf24; stroke-width: 5; animation-duration: .5s; }
+  .link.off { opacity: .1; }
+  .ring { fill: none; stroke: #fbbf24; transform-origin: 600px 400px; animation: ring 3s ease-out infinite; }
+  .ring + .ring { animation-delay: 1.5s; }
+  .truck { animation: drive 9s ease-in-out infinite alternate; }
+  .blink { animation: blink 1.6s steps(2, start) infinite; }
+  .sweep { transform-origin: 850px 455px; animation: sweep 4s ease-in-out infinite alternate; }
+  @keyframes flow { to { stroke-dashoffset: -28; } }
+  @keyframes ring { from { transform: scale(1); opacity: .8; } to { transform: scale(2.1); opacity: 0; } }
+  @keyframes drive { from { transform: translateX(0); } to { transform: translateX(150px); } }
+  @keyframes blink { to { opacity: .15; } }
+  @keyframes sweep { from { transform: rotate(-18deg); } to { transform: rotate(22deg); } }
+  @keyframes glow { 50% { box-shadow: 0 0 18px 3px rgba(167,139,250,.65); } }
+
+  .node { position: absolute; transform: translate(-50%, -50%); width: 11.4%; min-height: 10%; padding: 0.35cqw 0.2cqw;
+    background: #16213a; border: 2px solid #475569; border-radius: 10px; font-size: clamp(9px, 1.15cqw, 15px); line-height: 1.2;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; transition: transform .2s, border-color .2s, opacity .3s; }
+  .node i { font-style: normal; font-size: 1.7em; }
+  .node:hover, .node:focus-visible, .node.on { transform: translate(-50%, -50%) scale(1.14); border-color: #fbbf24; z-index: 2; outline: none; }
+  .node.wow { border-color: #a78bfa; animation: glow 2.6s ease-in-out infinite; }
+  .node.wow.on { border-color: #fbbf24; }
+  .node.picked { background: #064e3b; border-color: #34d399; }
+  .node.off { opacity: .18; }
+
+  aside { position: sticky; top: 1rem; background: #f8fafc; color: #0f172a; border-radius: 12px; padding: 1.1rem; }
+  aside h2 { margin: 0.25rem 0 0.5rem; font: 700 1.3rem/1.2 Georgia, serif; }
+  aside h3 { margin: 0.9rem 0 0.15rem; font-size: 0.72rem; letter-spacing: 1.5px; text-transform: uppercase; color: #b45309; }
+  aside p { margin: 0; }
+  .tag { display: inline-block; font-size: 0.72rem; font-weight: 700; border-radius: 999px; padding: 0.1rem 0.6rem; background: #e2e8f0; margin-right: 0.3rem; }
+  .tag--wow { background: #ede9fe; color: #5b21b6; }
+  .add { width: 100%; margin-top: 1rem; padding: 0.6rem; border-radius: 8px; border: 2px solid #047857; background: #fff; color: #047857; font-weight: 700; }
+  .add[aria-pressed="true"] { background: #047857; color: #fff; }
+  .list { border-top: 2px dashed #cbd5e1; margin-top: 1rem; padding-top: 0.75rem; font-size: 0.9rem; }
+  .cta { display: block; text-align: center; margin-top: 0.6rem; padding: 0.7rem; border-radius: 8px; background: #d97706; color: #fff; font-weight: 700; text-decoration: none; }
+
+  @media (max-width: 900px) {
+    main { grid-template-columns: 1fr; }
+    .stage { aspect-ratio: auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.5rem; }
+    .stage svg { display: none; }
+    .node, .node:hover, .node:focus-visible, .node.on { position: static; transform: none; width: auto; min-height: 76px; font-size: 12px; }
+    .zone-title { grid-column: 1 / -1; margin: 0.75rem 0 0; color: #94a3b8; font: 700 12px Consolas, monospace; letter-spacing: 2px; text-transform: uppercase; }
+    aside { bottom: 0; top: auto; max-height: 38vh; overflow: auto; z-index: 3; }
+  }
+  @media (min-width: 901px) { .zone-title { display: none; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <p style="margin:0 0 .5rem"><a href="/" style="color:#fbbf24">← Back to Brivoson</a></p>
+  <h1>Your business, mapped. <span>What could work better?</span></h1>
+  <p class="draft">Brainstorm mockup: these are ideas to discuss, not a list of current offerings. Hover to peek, click to keep it open.</p>
+  <div class="filters" role="group" aria-label="Filter services">
+    <button class="chip" data-filter="all" aria-pressed="true">Everything</button>
+    <button class="chip" data-filter="common" aria-pressed="false">Things you probably pay for</button>
+    <button class="chip" data-filter="wow" aria-pressed="false">✨ Game changers</button>
+  </div>
+</header>
+
+<main>
+  <div class="stage" id="stage">
+    <svg viewBox="0 0 1200 800" aria-hidden="true">
+      <rect class="zone zone--out" x="20" y="30" width="220" height="750" rx="18"/>
+      <rect class="zone" x="265" y="30" width="325" height="340" rx="6"/>
+      <rect class="zone" x="610" y="30" width="300" height="340" rx="6"/>
+      <rect class="zone" x="265" y="430" width="645" height="350" rx="6"/>
+      <rect class="zone zone--out" x="935" y="30" width="245" height="750" rx="18"/>
+      <text class="zone-label" x="40" y="62">CUSTOMERS</text>
+      <text class="zone-label" x="285" y="62">FRONT DESK</text>
+      <text class="zone-label" x="630" y="62">BACK OFFICE</text>
+      <text class="zone-label" x="285" y="762">SHOP &amp; EQUIPMENT</text>
+      <text class="zone-label" x="955" y="62">OUT IN THE FIELD</text>
+
+      <!-- desk, shelves, camera, sensor, phone -->
+      <path class="art" d="M300 340h150v-28h-150zM320 340v18M430 340v18M360 312v-22h34v22"/>
+      <path class="art" d="M290 640h70M290 690h70M290 590v130M360 590v130M300 640v-24h22v24M330 690v-30h22v30"/>
+      <path class="art" d="M870 445h-24v20h24M846 455h-8"/>
+      <path class="sweep" d="M850 455L790 600L880 612z" fill="rgba(251,191,36,.09)"/>
+      <circle class="blink" cx="540" cy="655" r="8" fill="#34d399"/>
+      <path class="art" d="M90 715h50a8 8 0 0 1 8 8v40h-66v-40a8 8 0 0 1 8-8zM103 754h24"/>
+      <path class="art" d="M945 752h225" stroke-dasharray="14 12"/>
+      <g class="truck">
+        <path fill="#d97706" d="M955 712h48v34h-48zM1003 722h18l12 12v12h-30z"/>
+        <circle cx="970" cy="747" r="7" fill="#f8fafc"/><circle cx="1019" cy="747" r="7" fill="#f8fafc"/>
+      </g>
+
+      <g id="links"></g>
+      <circle class="ring" cx="600" cy="400" r="40"/><circle class="ring" cx="600" cy="400" r="40"/>
+      <circle cx="600" cy="400" r="42" fill="#d97706" stroke="#fbbf24" stroke-width="3"/>
+      <text x="600" y="406" text-anchor="middle" fill="#fff" font-weight="700" font-size="17">Brivoson</text>
+    </svg>
+  </div>
+
+  <aside aria-live="polite">
+    <div id="detail"></div>
+    <button class="add" id="add" aria-pressed="false"></button>
+    <div class="list">
+      <div id="count"></div>
+      <a class="cta" href="/contact#book">Get my free bill review</a>
+    </div>
+  </aside>
+</main>
+
+<script>
+// [id, zone, x, y, icon, name, tier, wow, today, with us]
+const S = [
+  ['site','Customers',130,140,'🌐','Website','Switch',0,'A monthly fee for a template you can’t take with you.','A fast site you own, with edits handled for you.'],
+  ['book','Customers',130,265,'📅','Online booking','Switch',0,'A separate booking subscription.','Booking built into your own site.'],
+  ['review','Customers',130,390,'⭐','Review requests','Switch',0,'A review tool, or remembering to ask.','A friendly request goes out when a job is marked done.'],
+  ['remind','Customers',130,515,'💬','Text reminders','Connect',0,'Calling or texting people one at a time.','Reminders send themselves from your schedule.'],
+  ['photo','Customers',130,640,'📸','Photo quotes','Connect',1,'Driving out just to see the problem.','Customers snap photos and you quote from your desk.'],
+  ['phone','Front desk',350,140,'📞','Phone system','Switch',0,'A per-line phone bill.','A simpler phone setup with call routing.'],
+  ['chat','Front desk',505,140,'🗨️','Website chat','Connect',0,'A pricey chat widget, or none.','Answers from your approved information, then hands off to you.'],
+  ['cal','Front desk',350,250,'🗓️','Scheduling','Connect',0,'A wall calendar plus a phone calendar.','One schedule everyone sees.'],
+  ['reception','Front desk',505,250,'🤖','After-hours receptionist','Outpace',1,'Voicemail that never gets a callback.','An assistant takes the call, books the slot and texts you a summary.'],
+  ['invoice','Back office',685,140,'🧾','Quotes & invoices','Switch',0,'Invoicing software billed every month.','Quotes and invoices in your colors, linked to each job.'],
+  ['docs','Back office',835,140,'📁','Email & files','Switch',0,'Files scattered across inboxes and laptops.','One tidy, backed-up place.'],
+  ['sign','Back office',685,250,'✍️','E-signatures','Switch',0,'A signing subscription.','Send, sign and file from your own portal.'],
+  ['sheet','Back office',835,250,'📊','Spreadsheets','Tailor',0,'One giant spreadsheet only one person understands.','A simple app shaped around how you work.'],
+  ['ask','Back office',760,335,'🧠','Ask your business','Outpace',1,'Digging for “what did we charge them last year?”','Ask in plain words and get the answer from your own records.'],
+  ['stock','Shop & equipment',420,520,'📦','Inventory','Tailor',0,'Finding out you’re out when you need it.','Counts that update as jobs use parts, with reorder alerts.'],
+  ['clock','Shop & equipment',600,540,'⏱️','Time clock','Switch',0,'A per-employee time app or paper cards.','Clock in from any phone, with no per-person fee.'],
+  ['kiosk','Shop & equipment',770,520,'🖥️','Check-in screen','Tailor',1,'A clipboard at the door.','Customers check in on a tablet and your team is pinged.'],
+  ['sensor','Shop & equipment',465,655,'🌡️','Equipment alerts','Outpace',1,'Discovering a warm freezer in the morning.','A sensor texts you as soon as something drifts.'],
+  ['camera','Shop & equipment',710,655,'📷','Smart camera alerts','Outpace',1,'Scrolling through hours of footage.','A heads-up when someone is there after closing.'],
+  ['dispatch','Out in the field',1057,140,'🧭','Job dispatch','Tailor',0,'A group text and a lot of phone tag.','Each tech sees today’s jobs, notes and photos.'],
+  ['fleet','Out in the field',1057,265,'🚚','Vehicle check-ins','Tailor',0,'Paper logs, if anyone fills them in.','A two-tap check from the driver’s phone.'],
+  ['done','Out in the field',1057,390,'✅','On-site sign-off','Connect',0,'Paperwork that reaches the office days later.','Customer signs on a phone and the invoice is ready.'],
+  ['eta','Out in the field',1057,515,'📍','“On my way” tracker','Outpace',1,'“Where’s your guy?” calls.','Customers get a live link showing when you’ll arrive.'],
+  ['voice','Out in the field',1057,640,'🎙️','Voice job notes','Outpace',1,'Typing notes at 8 p.m.','Talk in the truck; a tidy job note appears.']
+].map(([id,zone,x,y,icon,name,tier,wow,today,ours]) => ({id,zone,x,y,icon,name,tier,wow:!!wow,today,ours}));
+
+const stage = document.getElementById('stage');
+const links = document.getElementById('links');
+const detail = document.getElementById('detail');
+const add = document.getElementById('add');
+const picked = new Set();
+let locked = S[0], zone = '', revert;
+
+S.forEach((s) => {
+  if (s.zone !== zone) {
+    zone = s.zone;
+    stage.insertAdjacentHTML('beforeend', `<h2 class="zone-title">${zone}</h2>`);
+  }
+  const line = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  line.setAttribute('class', 'link');
+  line.setAttribute('d', `M${s.x} ${s.y}Q${(s.x + 600) / 2} ${s.y} 600 400`);
+  links.append(line);
+  const node = document.createElement('button');
+  node.type = 'button';
+  node.className = 'node' + (s.wow ? ' wow' : '');
+  node.dataset.id = s.id;
+  node.style.left = s.x / 12 + '%';
+  node.style.top = s.y / 8 + '%';
+  node.innerHTML = `<i aria-hidden="true">${s.icon}</i>${s.name}`;
+  node.addEventListener('mouseenter', () => { clearTimeout(revert); show(s); });
+  node.addEventListener('focus', () => { clearTimeout(revert); show(s); });
+  // Wait a moment before going back, so crossing the gap between boxes doesn't flash.
+  node.addEventListener('mouseleave', () => { revert = setTimeout(() => show(locked), 700); });
+  node.addEventListener('click', () => { clearTimeout(revert); locked = s; show(s); });
+  stage.append(node);
+  s.node = node;
+  s.line = line;
+});
+
+function describe(s) {
+  return `<span class="tag">${s.tier}</span>${s.wow ? '<span class="tag tag--wow">✨ Game changer</span>' : ''}
+    <h2>${s.icon} ${s.name}</h2><h3>Today you might have</h3><p>${s.today}</p><h3>With Brivoson</h3><p>${s.ours}</p>`;
+}
+
+// Hold the panel at the height of its longest description so it doesn't resize on hover.
+function steady() {
+  const current = detail.innerHTML;
+  detail.style.minHeight = '';
+  const tallest = Math.max(...S.map((s) => {
+    detail.innerHTML = describe(s);
+    return detail.offsetHeight;
+  }));
+  detail.innerHTML = current;
+  detail.style.minHeight = `${tallest}px`;
+}
+
+function show(s) {
+  S.forEach((o) => {
+    o.node.classList.toggle('on', o === s);
+    o.line.classList.toggle('on', o === s);
+  });
+  detail.innerHTML = describe(s);
+  add.textContent = picked.has(s.id) ? '✓ On my list' : (s.wow ? '+ I want this' : '+ I pay for this');
+  add.setAttribute('aria-pressed', picked.has(s.id));
+  add.dataset.id = s.id;
+}
+
+add.addEventListener('click', () => {
+  const s = S.find((o) => o.id === add.dataset.id);
+  picked.has(s.id) ? picked.delete(s.id) : picked.add(s.id);
+  s.node.classList.toggle('picked', picked.has(s.id));
+  locked = s;
+  show(s);
+  count();
+});
+
+function count() {
+  const names = S.filter((s) => picked.has(s.id)).map((s) => s.name);
+  document.getElementById('count').textContent = names.length
+    ? `My list (${names.length}): ${names.join(', ')}`
+    : 'Add the things you pay for or want.';
+}
+
+document.querySelectorAll('.chip').forEach((chip) => chip.addEventListener('click', () => {
+  document.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', c === chip));
+  const f = chip.dataset.filter;
+  S.forEach((s) => {
+    const off = (f === 'wow' && !s.wow) || (f === 'common' && s.wow);
+    s.node.classList.toggle('off', off);
+    s.line.classList.toggle('off', off);
+  });
+}));
+
+show(locked);
+count();
+steady();
+window.addEventListener('resize', steady);
+</script>
+</body>
+</html>

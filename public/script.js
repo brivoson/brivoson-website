@@ -10,6 +10,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initMobileNav();
   initAuthNav();
   initMobileAccountLinks();
+  initMysteryChart();
   initFaqAccordion();
   initAuditForm();
   initChatWidget();
@@ -552,7 +553,14 @@ function getDemoReply(input) {
     return 'Example: For **Salas Mobile Mechanic LLC** (Midlothian, TX), Brivoson built a fast website with structured vehicle intake, instant owner alerts, live customer status-tracking links, and a private admin portal.';
   }
   if (q.includes('start') || q.includes('book') || q.includes('audit') || q.includes('contact') || q.includes('call') || q.includes('schedule')) {
-    return 'Head to /contact#book to claim one of our 3 monthly $100 DFW Launch Promo spots or book a free 15-minute call, or email phil@brivoson.com directly. Consultations and best-effort support run on weekday evenings and weekends (Central Time).';
+    return 'Head to /contact#book to claim one of our 3 monthly $100 DFW Launch Promo spots or book a free 15-minute call, or email phil@brivoson.com directly.';
   }
   return 'Great question! Brivoson offers a limited **$100 DFW Launch Promo** 1-page website (reg. $1,000 + $75/mo care), full custom business sites (**$2,000–$3,800**), modular intake/AI/local visibility tools, and custom spreadsheet-replacement portals (**starting at $6,500**)—always with **100% source code ownership**. Visit /services to browse the full menu!';
+}
+
+// Mockup: give each savings bar a random drop. Illustrative only.
+function initMysteryChart() {
+  document.querySelectorAll('.mystery__bar').forEach((bar) => {
+    bar.style.setProperty('--pay', `${45 + Math.round(Math.random() * 27)}%`);
+  });
 }

@@ -58,6 +58,20 @@ async function streamUpstreamSse(upstream, res) {
     return res.end();
   }
 
+  // Keep SSE stream alive through reverse proxies during silent steps (e.g. systemctl restart)
+  const heartbeat = setInterval(() => {
+    if (!res.writableEnded) {
+      try {
+        res.write(': keepalive\n\n');
+      } catch {
+        clearInterval(heartbeat);
+      }
+    } else {
+      clearInterval(heartbeat);
+    }
+  }, 15_000);
+  if (typeof heartbeat.unref === 'function') heartbeat.unref();
+
   try {
     for await (const chunk of upstream.body) {
       if (res.writableEnded) break;
@@ -68,6 +82,7 @@ async function streamUpstreamSse(upstream, res) {
       res.write(`event: error\ndata: ${JSON.stringify(err.message || 'stream interrupted')}\n\n`);
     }
   } finally {
+    clearInterval(heartbeat);
     if (!res.writableEnded) res.end();
   }
 }

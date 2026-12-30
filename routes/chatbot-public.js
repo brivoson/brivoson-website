@@ -47,9 +47,62 @@ function createChatbotPublicRouter(cfg = {}) {
   });
 
   router.options('*', (_req, res) => {
-    res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
     res.status(204).end();
+  });
+
+  // GET /api/chatbots/v1/status — read-only credit & bot usage summary for the project token's own project
+  router.get('/status', (req, res) => {
+    const projectSlug = req.projectToken.project_slug;
+    const acc = db.prepare('SELECT * FROM chatbot_accounts WHERE project_slug = ?').get(projectSlug);
+    const allowance = Number(acc?.monthly_credit_allowance || 0);
+    const used = Number(acc?.monthly_credits_used || 0);
+    const topup = Number(acc?.topup_credits_balance || 0);
+    const monthlyRemaining = Math.max(0, allowance - used);
+
+    const bots = db
+      .prepare('SELECT id, slug, name, model_id, monthly_message_limit, enabled FROM chatbots WHERE project_slug = ? ORDER BY id ASC')
+      .all(projectSlug)
+      .map((b) => {
+        const msgCount = db
+          .prepare(
+            `SELECT COUNT(*) AS n FROM chatbot_messages
+             WHERE chatbot_id = ? AND role = 'user' AND created_at >= datetime('now', 'start of month')`
+          )
+          .get(b.id).n;
+        const creditSum = db
+          .prepare(
+            `SELECT COALESCE(SUM(credits_charged), 0) AS cr FROM chatbot_messages
+             WHERE chatbot_id = ? AND role = 'assistant' AND created_at >= datetime('now', 'start of month')`
+          )
+          .get(b.id).cr;
+        return {
+          slug: b.slug,
+          name: b.name,
+          model_id: b.model_id,
+          enabled: Boolean(b.enabled),
+          monthly_message_limit: Number(b.monthly_message_limit || 0),
+          month_messages_used: Number(msgCount || 0),
+          month_credits_used: Number(creditSum || 0),
+        };
+      });
+
+    res.json({
+      project_slug: projectSlug,
+      account: acc
+        ? {
+            tier: acc.tier,
+            billing_status: acc.billing_status,
+            monthly_credit_allowance: allowance,
+            monthly_credits_used: used,
+            monthly_credits_remaining: monthlyRemaining,
+            topup_credits_balance: topup,
+            total_credits_remaining: monthlyRemaining + topup,
+          }
+        : null,
+      bots,
+    });
   });
 
   // POST /api/chatbots/v1/message

@@ -167,7 +167,7 @@ function createContractStudioRouter() {
     if (!access.allowed) return res.status(403).json({ error: 'you do not have access to this contract' });
 
     const signers = db
-      .prepare('SELECT id, signer_key, name, email, role_label, sign_order, status, signed_at, signed_name, signature_data, field_values_json FROM document_signers WHERE document_id = ? ORDER BY sign_order ASC, id ASC')
+      .prepare('SELECT id, signer_key, name, email, role_label, sign_order, status, signed_at, signed_name, signature_type, signature_png_name, field_values_json FROM document_signers WHERE document_id = ? ORDER BY sign_order ASC, id ASC')
       .all(doc.id)
       .map((s) => {
         let fieldValues = {};
@@ -552,7 +552,8 @@ function createContractStudioRouter() {
       db.prepare(
         `UPDATE document_signers
          SET status = 'pending', token_hash = '', signed_at = NULL, signed_name = '',
-             signature_data = '', signed_ip = '', signed_user_agent = '', decline_reason = ''
+             signature_type = '', signature_png_name = '', signature_sha256 = '',
+             signed_ip = '', signed_user_agent = '', decline_reason = '', field_values_json = '{}'
          WHERE document_id = ?`
       ).run(doc.id);
     })();

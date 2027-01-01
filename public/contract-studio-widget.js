@@ -1406,12 +1406,32 @@
       if (stubForm) {
         e.preventDefault();
         clearBanner();
+        let confirmReset = false;
+        if (state.document.status === 'pending') {
+          const ok = window.brivosonDialog
+            ? await window.brivosonDialog.confirm({
+                title: 'Void Existing Signatures & Update Contract?',
+                message:
+                  'Changing this detail will void the current pending contract, clear any signatures already collected, and require all parties to re-sign the updated contract. Do you wish to void and save this change now?',
+                confirmLabel: 'Void & Save Change',
+                danger: true,
+              })
+            : window.confirm(
+                'Changing this detail will void the current pending contract and require all parties to re-sign. Do you wish to void and save this change now?'
+              );
+          if (!ok) return;
+          confirmReset = true;
+        }
         try {
-          await api(`/api/contracts/${encodeURIComponent(docKey)}/stubs`, {
+          const res = await api(`/api/contracts/${encodeURIComponent(docKey)}/stubs`, {
             method: 'PATCH',
-            body: JSON.stringify({ stub_values: liveStubValues }),
+            body: JSON.stringify({ stub_values: liveStubValues, confirm_reset: confirmReset }),
           });
-          showBanner('Saved required detail — preview & PDF updated!');
+          showBanner(
+            res.reset_to_draft
+              ? 'Saved updated detail. Previous signatures were cleared — all parties will need to re-sign.'
+              : 'Saved required detail — preview & PDF updated!'
+          );
           await load();
         } catch (err) {
           showBanner(err.message, true);

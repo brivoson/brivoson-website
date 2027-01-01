@@ -25,6 +25,7 @@ const {
   recordDocumentRevision,
   listDocumentRevisions,
   parseContractSignersFromMd,
+  applyStubValues,
   getDocumentPdfBuffer,
   removeDocumentFiles,
 } = require('../lib/documents');
@@ -559,7 +560,7 @@ function createAdminDocumentsRouter({ cfg, mailer }) {
       }
     }
 
-    const contentHash = sha256Hex(doc.content_md);
+    const contentHash = sha256Hex(applyStubValues(doc.content_md || '', doc.stub_values_json));
     const base = publicBaseUrl(req);
     const signingLinks = [];
 
@@ -654,7 +655,7 @@ function createAdminDocumentsRouter({ cfg, mailer }) {
         }
       }
 
-      const contentHash = sha256Hex(doc.content_md);
+      const contentHash = sha256Hex(applyStubValues(doc.content_md || '', doc.stub_values_json));
       const tx = db.transaction(() => {
         db.prepare(
           `UPDATE documents
@@ -755,7 +756,7 @@ function createAdminDocumentsRouter({ cfg, mailer }) {
     const doc = findDocumentByIdOrKey(req.params.id);
     if (!doc) return res.status(404).json({ error: 'Document not found.' });
     const locked = doc.status !== 'draft';
-    const currentContentSha = sha256Hex(doc.content_md || '');
+    const currentContentSha = sha256Hex(applyStubValues(doc.content_md || '', doc.stub_values_json));
     const contentMatch = locked ? Boolean(doc.content_sha256) && doc.content_sha256 === currentContentSha : null;
     let pdfMatch = null;
     if (doc.final_pdf_storage_name && doc.final_pdf_sha256) {

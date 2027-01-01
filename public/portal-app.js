@@ -556,7 +556,91 @@ function selectProject(slug) {
   loadAnalytics();
   loadProjectWiki();
   loadBillingSummary();
+  loadWorkRequests();
   loadAiUsage();
+}
+
+function prettyTaskStatus(status) {
+  const map = {
+    in_review: { label: 'Ready for Review', cls: 'badge-pending' },
+    in_progress: { label: 'In Progress', cls: 'badge-admin' },
+    todo: { label: 'Scheduled', cls: '' },
+    backlog: { label: 'Submitted / Under Review', cls: '' },
+    done: { label: 'Completed', cls: 'badge-live' },
+  };
+  return map[status] || { label: String(status || 'Open'), cls: '' };
+}
+
+async function loadWorkRequests() {
+  const listEl = $('#tickets-list');
+  if (!listEl || !currentProject) return;
+  try {
+    const data = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/tickets`);
+    const tickets = Array.isArray(data.tickets) ? data.tickets : [];
+    if (!tickets.length) {
+      listEl.innerHTML = '<p class="muted" style="margin:0;">No active tasks or work requests yet. Use the form below to submit a request anytime.</p>';
+      return;
+    }
+
+    listEl.innerHTML = tickets
+      .map((t) => {
+        const st = prettyTaskStatus(t.status);
+        const updated = t.updated_at ? new Date(t.updated_at + 'Z').toLocaleDateString('en-US') : '';
+        const descHtml = t.description
+          ? `<div class="wiki-rendered" style="margin-top:10px;font-size:0.9rem;">${
+              window.marked && window.DOMPurify
+                ? window.DOMPurify.sanitize(window.marked.parse(t.description))
+                : `<p style="white-space:pre-wrap;margin:0;">${esc(t.description)}</p>`
+            }</div>`
+          : '';
+        const contractsHtml =
+          Array.isArray(t.contracts) && t.contracts.length
+            ? `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">${t.contracts
+                .map((c) => {
+                  const cLabel =
+                    c.status === 'completed'
+                      ? `Signed Contract: ${c.doc_key}`
+                      : c.status === 'pending'
+                        ? `Contract Awaiting Signature: ${c.doc_key}`
+                        : `Contract Draft: ${c.doc_key}`;
+                  return `<span class="badge ${c.status === 'completed' ? 'badge-live' : 'badge-pending'}">${esc(cLabel)}</span>`;
+                })
+                .join('')}</div>`
+            : '';
+        const notesHtml =
+          Array.isArray(t.notes) && t.notes.length
+            ? `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border,rgba(148,163,184,0.22));">
+                <div class="kpi-label" style="margin-bottom:6px;">Updates</div>
+                ${t.notes
+                  .map(
+                    (n) =>
+                      `<div style="font-size:0.86rem;margin-bottom:6px;"><strong>${esc(n.author)}</strong> <span class="muted">(${esc(
+                        n.created_at ? new Date(n.created_at + 'Z').toLocaleDateString('en-US') : ''
+                      )}):</span> ${esc(n.body)}</div>`
+                  )
+                  .join('')}
+              </div>`
+            : '';
+        return `<div class="stub-tile" style="margin-bottom:12px;display:block;">
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+            <div>
+              <span class="mono muted" style="font-size:0.78rem;">${esc(t.task_key.toUpperCase())}</span>
+              <strong style="display:block;font-size:1.02rem;margin-top:2px;">${esc(t.title)}</strong>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="badge ${st.cls}">${esc(st.label)}</span>
+              ${updated ? `<span class="muted" style="font-size:0.78rem;">Updated ${esc(updated)}</span>` : ''}
+            </div>
+          </div>
+          ${contractsHtml}
+          ${descHtml}
+          ${notesHtml}
+        </div>`;
+      })
+      .join('');
+  } catch (err) {
+    listEl.innerHTML = `<p class="muted">${esc(err.message)}</p>`;
+  }
 }
 
 function fmtCentsUsd(cents) {
@@ -743,6 +827,9 @@ $('#stub-stripe-btn').addEventListener('click', async () => {
 const billingRefreshBtn = $('#billing-refresh-btn');
 if (billingRefreshBtn) billingRefreshBtn.addEventListener('click', loadBillingSummary);
 
+const ticketsRefreshBtn = $('#tickets-refresh-btn');
+if (ticketsRefreshBtn) ticketsRefreshBtn.addEventListener('click', loadWorkRequests);
+
 const stubTicketForm = $('#stub-ticket-form');
 if (stubTicketForm) {
   stubTicketForm.addEventListener('submit', async (e) => {
@@ -754,14 +841,14 @@ if (stubTicketForm) {
         method: 'POST',
         body: {
           title: $('#tk-title').value.trim(),
-          category: $('#tk-category').value,
           priority: $('#tk-priority').value,
           description: $('#tk-desc').value.trim(),
         },
       });
-      box.textContent = res.message || 'Work request tickets are coming soon.';
-      box.className = 'banner banner-info';
+      box.textContent = res.message || 'Work request submitted.';
+      box.className = 'banner banner-ok';
       stubTicketForm.reset();
+      await loadWorkRequests();
     } catch (err) {
       box.textContent = err.message;
       box.className = 'banner banner-err';

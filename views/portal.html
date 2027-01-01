@@ -353,21 +353,51 @@
         </div>
       </section>
 
-      <!-- TAB 4: WORK REQUESTS / TASKS (LINKS TO TASK.BRIVOSON.COM) -->
+      <!-- TAB 4: WORK REQUESTS & CLIENT-VISIBLE TASKS -->
       <section id="tab-tickets" class="portal-panel hidden">
         <div class="card">
-          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
             <div>
-              <h2 style="margin:0 0 6px;">Work Requests &amp; Task Board</h2>
+              <h2 style="margin:0 0 4px;">Your Work Requests &amp; Active Tasks</h2>
               <p class="muted" style="margin:0;max-width:640px;">
-                Submit copy updates, new features, bug fixes, or support requests in <strong>Brivoson Work</strong>. You are already signed in with your Brivoson account—no separate login required.
+                Track active projects, review deliverables and contracts, or submit a new work request directly to Brivoson.
               </p>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <a href="https://task.brivoson.com/#/new" target="_blank" rel="noopener noreferrer" class="btn btn-primary">Submit New Request ↗</a>
-              <a href="https://task.brivoson.com/" target="_blank" rel="noopener noreferrer" class="btn">Open Task Board ↗</a>
-            </div>
+            <button type="button" id="tickets-refresh-btn" class="btn btn-sm">Refresh</button>
           </div>
+
+          <div id="tickets-list">
+            <p class="muted">Loading your tasks…</p>
+          </div>
+        </div>
+
+        <div class="card" style="margin-top:18px;">
+          <h2 style="margin:0 0 4px;">Submit a New Work Request</h2>
+          <p class="muted" style="margin:0 0 14px;font-size:0.86rem;">
+            Need a website update, new feature, or bug fix? Send it here and we'll review and add it to your project queue.
+          </p>
+          <div id="ticket-stub-msg" class="banner hidden" style="margin-bottom:12px;"></div>
+          <form id="stub-ticket-form">
+            <div style="display:grid;grid-template-columns:2fr 1fr;gap:12px;margin-bottom:12px;">
+              <div>
+                <label for="tk-title" style="display:block;font-size:0.84rem;font-weight:600;margin-bottom:5px;">Request Title</label>
+                <input type="text" id="tk-title" placeholder="e.g., Update service area hours or add new photos" required style="width:100%;" />
+              </div>
+              <div>
+                <label for="tk-priority" style="display:block;font-size:0.84rem;font-weight:600;margin-bottom:5px;">Priority</label>
+                <select id="tk-priority" style="width:100%;">
+                  <option value="normal" selected>Normal</option>
+                  <option value="high">High</option>
+                  <option value="low">Low</option>
+                </select>
+              </div>
+            </div>
+            <div style="margin-bottom:12px;">
+              <label for="tk-desc" style="display:block;font-size:0.84rem;font-weight:600;margin-bottom:5px;">Details</label>
+              <textarea id="tk-desc" rows="3" placeholder="Describe what you'd like changed or added…" style="width:100%;"></textarea>
+            </div>
+            <button type="submit" class="btn btn-primary">Submit Work Request</button>
+          </form>
         </div>
       </section>
     </div>

@@ -752,24 +752,100 @@ router.get('/projects/:slug/ai-usage', requireAuth, (req, res) => {
   });
 });
 
-// --- Stubbed Work Request Tickets ---
+// --- Live Client-Visible Work Requests & Tasks ---
+function nextClientTaskKey(projectSlug) {
+  const prefix = String(projectSlug || 'task')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '');
+  const rows = db.prepare('SELECT task_key FROM tasks WHERE task_key LIKE ?').all(`${prefix}-%`);
+  let maxN = 0;
+  const re = new RegExp(`^${prefix}-(\\d+)$`);
+  for (const r of rows) {
+    const m = String(r.task_key || '').match(re);
+    if (m) {
+      const n = Number(m[1]);
+      if (n > maxN) maxN = n;
+    }
+  }
+  return `${prefix}-${maxN + 1}`;
+}
+
 router.get('/projects/:slug/tickets', requireAuth, (req, res) => {
   const project = canAccessProject(req.user, req.params.slug);
   if (!project) return res.status(403).json({ error: 'you do not have access to this project' });
-  res.json({
-    stub: true,
-    status: 'coming_soon',
-    tickets: [],
-  });
+
+  const tasks = db
+    .prepare(
+      `SELECT id, task_key, project_slug, title, description, type, status, priority,
+              due_date, approval_state, created_at, updated_at, closed_at
+       FROM tasks
+       WHERE project_slug = ? AND client_visible = 1 AND deleted_at IS NULL
+       ORDER BY CASE status
+         WHEN 'in_review' THEN 1
+         WHEN 'in_progress' THEN 2
+         WHEN 'todo' THEN 3
+         WHEN 'backlog' THEN 4
+         ELSE 5
+       END, updated_at DESC, id DESC`
+    )
+    .all(project.slug);
+
+  const notesStmt = db.prepare(
+    `SELECT id, author, body, kind, created_at
+     FROM task_notes
+     WHERE task_id = ? AND client_visible = 1
+     ORDER BY id ASC`
+  );
+  const docsStmt = db.prepare(
+    `SELECT id, doc_key, title, status, sent_at, completed_at
+     FROM documents
+     WHERE LOWER(source_task_key) = LOWER(?) AND status != 'voided'
+     ORDER BY id DESC`
+  );
+
+  const hydrated = tasks.map((t) => ({
+    ...t,
+    notes: notesStmt.all(t.id),
+    contracts: docsStmt.all(t.task_key),
+  }));
+
+  res.json({ tickets: hydrated });
 });
 
 router.post('/projects/:slug/tickets', requireAuth, (req, res) => {
   const project = canAccessProject(req.user, req.params.slug);
   if (!project) return res.status(403).json({ error: 'you do not have access to this project' });
-  res.json({
-    stub: true,
-    status: 'coming_soon',
-    message: 'Work request tickets are coming soon. For urgent changes right now, email phil@brivoson.com.',
+
+  const title = String(req.body?.title || '').trim();
+  const description = String(req.body?.description || '').trim();
+  const rawPriority = String(req.body?.priority || 'normal').toLowerCase();
+  const priority = ['low', 'normal', 'high', 'urgent'].includes(rawPriority) ? rawPriority : 'normal';
+
+  if (!title) return res.status(400).json({ error: 'Request title is required.' });
+  if (title.length > 200) return res.status(400).json({ error: 'Title must be 200 characters or fewer.' });
+
+  const taskKey = nextClientTaskKey(project.slug);
+  const actor = req.user.display_name || req.user.username || 'client';
+  const info = db
+    .prepare(
+      `INSERT INTO tasks
+        (task_key, project_slug, title, description, type, status, priority, assignee, due_date, labels_json, source, client_visible, created_by)
+       VALUES (?, ?, ?, ?, 'work_request', 'backlog', ?, '', '', '[]', 'client', 1, ?)`
+    )
+    .run(taskKey, project.slug, title, description, priority, actor);
+
+  const created = db
+    .prepare(
+      `SELECT id, task_key, project_slug, title, description, type, status, priority,
+              due_date, approval_state, created_at, updated_at, closed_at
+       FROM tasks WHERE id = ?`
+    )
+    .get(info.lastInsertRowid);
+
+  res.status(201).json({
+    ok: true,
+    message: `Submitted request ${taskKey}. We'll review it and follow up shortly!`,
+    ticket: { ...created, notes: [], contracts: [] },
   });
 });
 

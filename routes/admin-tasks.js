@@ -214,10 +214,12 @@ function loadTaskDetail(taskRow) {
     .map(formatEvent);
   const docRows = db
     .prepare(
-      `SELECT id, doc_key, title, status, content_sha256, final_pdf_sha256, task_attachment_id, updated_at, completed_at
-       FROM documents
-       WHERE LOWER(source_task_key) = LOWER(?)
-       ORDER BY updated_at DESC, id DESC`
+      `SELECT d.id, d.doc_key, d.title, d.status, d.client_visible, d.content_sha256, d.final_pdf_sha256,
+              d.task_attachment_id, d.updated_at, d.completed_at,
+              (SELECT COUNT(*) FROM document_line_comments c WHERE c.document_id = d.id AND c.parent_id IS NULL AND c.status = 'open') AS open_notes_count
+       FROM documents d
+       WHERE LOWER(d.source_task_key) = LOWER(?)
+       ORDER BY d.updated_at DESC, d.id DESC`
     )
     .all(taskRow.task_key);
   const signerStmt = db.prepare(
@@ -225,6 +227,8 @@ function loadTaskDetail(taskRow) {
   );
   const documents = docRows.map((d) => ({
     ...d,
+    client_visible: Boolean(d.client_visible),
+    open_notes_count: Number(d.open_notes_count || 0),
     signers: signerStmt.all(d.id),
   }));
   return {

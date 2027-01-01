@@ -1,7 +1,14 @@
 const express = require('express');
 const { db } = require('../lib/db');
 const { requireAuth, requireAdmin, getUserProjects, canAccessProject } = require('../lib/auth');
-const { sha256Hex, generateSigningToken, isDocumentExpired } = require('../lib/documents');
+const {
+  sha256Hex,
+  generateSigningToken,
+  isDocumentExpired,
+  getDocumentPdfBuffer,
+  sanitizePdfFilename,
+} = require('../lib/documents');
+const { renderPdfBuffer } = require('../lib/documentPdf');
 const {
   isStripeConfigured,
   getStripeMode,
@@ -796,20 +803,71 @@ router.get('/projects/:slug/tickets', requireAuth, (req, res) => {
      WHERE task_id = ? AND client_visible = 1
      ORDER BY id ASC`
   );
+  const isClientView = req.user.role !== 'admin' || req.query.preview === 'client';
   const docsStmt = db.prepare(
-    `SELECT id, doc_key, title, status, sent_at, completed_at
+    `SELECT id, doc_key, title, status, client_visible, sent_at, completed_at
      FROM documents
      WHERE LOWER(source_task_key) = LOWER(?) AND status != 'voided'
+       ${isClientView ? 'AND client_visible = 1' : ''}
      ORDER BY id DESC`
   );
 
   const hydrated = tasks.map((t) => ({
     ...t,
     notes: notesStmt.all(t.id),
-    contracts: docsStmt.all(t.task_key),
+    contracts: docsStmt.all(t.task_key).map((c) => ({ ...c, client_visible: Boolean(c.client_visible) })),
   }));
 
   res.json({ tickets: hydrated });
+});
+
+router.patch('/projects/:slug/contracts/:docId/visibility', requireAuth, requireAdmin, (req, res) => {
+  const docId = Number(req.params.docId);
+  if (!Number.isInteger(docId) || docId <= 0) return res.status(400).json({ error: 'invalid document id' });
+
+  const doc = db.prepare('SELECT id, doc_key, source_task_key, client_visible FROM documents WHERE id = ?').get(docId);
+  if (!doc) return res.status(404).json({ error: 'contract not found' });
+
+  const nextVisible = req.body?.client_visible ? 1 : 0;
+  db.prepare("UPDATE documents SET client_visible = ?, updated_at = datetime('now') WHERE id = ?").run(nextVisible, docId);
+  res.json({ ok: true, id: doc.id, doc_key: doc.doc_key, client_visible: Boolean(nextVisible) });
+});
+
+router.get('/projects/:slug/contracts/:docId/pdf', requireAuth, async (req, res) => {
+  const project = canAccessProject(req.user, req.params.slug);
+  if (!project) return res.status(403).json({ error: 'you do not have access to this project' });
+
+  const docId = Number(req.params.docId);
+  if (!Number.isInteger(docId) || docId <= 0) return res.status(400).json({ error: 'invalid document id' });
+
+  const doc = db.prepare('SELECT * FROM documents WHERE id = ? AND status != \'voided\'').get(docId);
+  if (!doc) return res.status(404).json({ error: 'contract not found' });
+
+  const linkedTask = db
+    .prepare('SELECT id FROM tasks WHERE LOWER(task_key) = LOWER(?) AND project_slug = ? AND client_visible = 1 AND deleted_at IS NULL')
+    .get(doc.source_task_key || '', project.slug);
+  if (!linkedTask) return res.status(403).json({ error: 'you do not have access to this contract' });
+
+  if (req.user.role !== 'admin' && !doc.client_visible) {
+    return res.status(403).json({ error: 'this contract is not visible to clients yet' });
+  }
+
+  try {
+    let pdfBuf = getDocumentPdfBuffer(doc);
+    if (!pdfBuf) {
+      const signers = db.prepare('SELECT * FROM document_signers WHERE document_id = ? ORDER BY sign_order ASC, id ASC').all(doc.id);
+      const events = db.prepare('SELECT * FROM document_events WHERE document_id = ? ORDER BY id ASC').all(doc.id);
+      pdfBuf = await renderPdfBuffer({ document: doc, signers, events });
+    }
+    const filename = sanitizePdfFilename(doc.title, doc.doc_key);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.send(pdfBuf);
+  } catch (err) {
+    console.error('Portal contract PDF error:', err.message);
+    res.status(500).json({ error: 'Unable to render contract PDF.' });
+  }
 });
 
 router.post('/projects/:slug/tickets', requireAuth, (req, res) => {

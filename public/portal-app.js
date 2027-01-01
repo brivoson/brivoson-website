@@ -574,8 +574,10 @@ function prettyTaskStatus(status) {
 async function loadWorkRequests() {
   const listEl = $('#tickets-list');
   if (!listEl || !currentProject) return;
+  const isAdminLive = me && me.role === 'admin' && !clientPreview;
+  const previewQs = clientPreview ? '?preview=client' : '';
   try {
-    const data = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/tickets`);
+    const data = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/tickets${previewQs}`);
     const tickets = Array.isArray(data.tickets) ? data.tickets : [];
     if (!tickets.length) {
       listEl.innerHTML = '<p class="muted" style="margin:0;">No active tasks or work requests yet. Use the form below to submit a request anytime.</p>';
@@ -587,7 +589,7 @@ async function loadWorkRequests() {
         const st = prettyTaskStatus(t.status);
         const updated = t.updated_at ? new Date(t.updated_at + 'Z').toLocaleDateString('en-US') : '';
         const descHtml = t.description
-          ? `<div class="wiki-rendered" style="margin-top:10px;font-size:0.9rem;">${
+          ? `<div class="wiki-rendered" style="margin-top:12px;font-size:0.92rem;">${
               window.marked && window.DOMPurify
                 ? window.DOMPurify.sanitize(window.marked.parse(t.description))
                 : `<p style="white-space:pre-wrap;margin:0;">${esc(t.description)}</p>`
@@ -595,7 +597,7 @@ async function loadWorkRequests() {
           : '';
         const contractsHtml =
           Array.isArray(t.contracts) && t.contracts.length
-            ? `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;">${t.contracts
+            ? `<div style="margin-top:12px;display:flex;flex-direction:column;gap:8px;">${t.contracts
                 .map((c) => {
                   const cLabel =
                     c.status === 'completed'
@@ -603,7 +605,25 @@ async function loadWorkRequests() {
                       : c.status === 'pending'
                         ? `Contract Awaiting Signature: ${c.doc_key}`
                         : `Contract Draft: ${c.doc_key}`;
-                  return `<span class="badge ${c.status === 'completed' ? 'badge-live' : 'badge-pending'}">${esc(cLabel)}</span>`;
+                  const pdfUrl = `/api/portal/projects/${encodeURIComponent(currentProject.slug)}/contracts/${c.id}/pdf`;
+                  const visBtn = isAdminLive
+                    ? `<button type="button" class="btn btn-sm" data-toggle-contract-vis="${c.id}" data-next-vis="${c.client_visible ? '0' : '1'}">${
+                        c.client_visible ? 'Visible to Client (Click to Hide)' : 'Hidden from Client (Click to Show)'
+                      }</button>
+                      <a href="/portal/admin/documents/${encodeURIComponent(c.doc_key)}" class="btn btn-sm">Edit Contract →</a>`
+                    : '';
+                  const hiddenPill = isAdminLive && !c.client_visible ? '<span class="badge">Hidden</span>' : '';
+                  return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;border:1px solid var(--border,rgba(148,163,184,0.28));background:rgba(148,163,184,0.06);">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                      <span class="badge ${c.status === 'completed' ? 'badge-live' : 'badge-pending'}">${esc(cLabel)}</span>
+                      ${hiddenPill}
+                      <span style="font-size:0.88rem;font-weight:600;">${esc(c.title)}</span>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                      <a href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">View Contract (PDF) ↗</a>
+                      ${visBtn}
+                    </div>
+                  </div>`;
                 })
                 .join('')}</div>`
             : '';
@@ -785,6 +805,8 @@ $('#enter-client-preview-btn').addEventListener('click', () => {
     $('#proj-subtitle').textContent = currentProject.domain ? `${currentProject.domain} · Client Preview` : 'Client Preview';
   }
   applyAdminChrome();
+  loadBillingSummary();
+  loadWorkRequests();
 });
 
 $('#exit-client-preview-btn').addEventListener('click', () => {
@@ -796,6 +818,8 @@ $('#exit-client-preview-btn').addEventListener('click', () => {
       : `Signed in as ${me.display_name || me.username}`;
   }
   applyAdminChrome();
+  loadBillingSummary();
+  loadWorkRequests();
 });
 
 $('#an-range').addEventListener('change', loadAnalytics);
@@ -829,6 +853,31 @@ if (billingRefreshBtn) billingRefreshBtn.addEventListener('click', loadBillingSu
 
 const ticketsRefreshBtn = $('#tickets-refresh-btn');
 if (ticketsRefreshBtn) ticketsRefreshBtn.addEventListener('click', loadWorkRequests);
+
+const ticketsListEl = $('#tickets-list');
+if (ticketsListEl) {
+  ticketsListEl.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-toggle-contract-vis]');
+    if (!btn || !currentProject) return;
+    const docId = btn.dataset.toggleContractVis;
+    const nextVis = btn.dataset.nextVis === '1';
+    btn.disabled = true;
+    try {
+      await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/contracts/${encodeURIComponent(docId)}/visibility`, {
+        method: 'PATCH',
+        body: { client_visible: nextVis },
+      });
+      await loadWorkRequests();
+    } catch (err) {
+      btn.disabled = false;
+      const box = $('#ticket-stub-msg');
+      if (box) {
+        box.textContent = err.message;
+        box.className = 'banner banner-err';
+      }
+    }
+  });
+}
 
 const stubTicketForm = $('#stub-ticket-form');
 if (stubTicketForm) {

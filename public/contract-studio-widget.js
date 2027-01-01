@@ -63,9 +63,51 @@
         max-width: 1080px;
       }
       @media (max-width: 960px) {
-        .bcs-doc-stage { flex-direction: column; align-items: center; }
-        .bcs-margin-rail { width: 100% !important; max-width: 780px; position: static !important; min-height: 0 !important; }
-        .bcs-margin-card { position: static !important; margin-bottom: 10px; }
+        .bcs-canvas { padding: 12px 10px 64px; }
+        .bcs-doc-stage { flex-direction: column; align-items: stretch; }
+        .bcs-paper-sheet {
+          flex: none !important;
+          width: 100% !important;
+          max-width: 100% !important;
+          height: auto !important;
+          min-height: 0 !important;
+          overflow: visible !important;
+        }
+        .bcs-paper-body { overflow-x: auto; }
+        .bcs-paper-body table { display: block; overflow-x: auto; max-width: 100%; }
+        .bcs-margin-rail { display: none !important; }
+      }
+      .bcs-mobile-break {
+        position: static !important;
+        margin: 8px 0 12px !important;
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12) !important;
+      }
+      .bcs-mobile-break::before { display: none !important; }
+      .bcs-margin-card.stub-card {
+        border-color: #93c5fd;
+        border-left-color: #2563eb;
+        background: #eff6ff;
+      }
+      .bcs-margin-card.stub-card::before {
+        border-color: transparent #2563eb transparent transparent;
+      }
+      .bcs-margin-card.stub-card.stub-done {
+        border-color: #a7f3d0;
+        border-left-color: #10b981;
+        background: #f0fdf4;
+      }
+      .bcs-margin-card.stub-card.stub-done::before {
+        border-color: transparent #10b981 transparent transparent;
+      }
+      .bcs-margin-card input[type="text"] {
+        width: 100%;
+        padding: 5px 7px;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        background: #ffffff;
+        color: #0f172a;
+        font-family: inherit;
+        font-size: 12px;
       }
       .bcs-margin-rail {
         flex: 0 0 265px;
@@ -378,15 +420,6 @@
               <div data-bcs-gate style="font-size:0.82rem;">Checking…</div>
             </details>
 
-            <details class="bcs-card hidden" data-bcs-stubs-card open>
-              <summary>Fill Required Details (<span data-bcs-stubs-count>0</span>)</summary>
-              <p class="muted" style="margin:0 0 8px;font-size:0.76rem;">Complete all bracketed items below. Preview updates live as you type.</p>
-              <form data-bcs-stubs-form>
-                <div data-bcs-stubs-wrap></div>
-                <button type="submit" class="btn btn-sm btn-primary" data-bcs-save-stubs style="width:100%;margin-top:6px;">Save Details</button>
-              </form>
-            </details>
-
             <details class="bcs-card" data-bcs-notes-summary>
               <summary>Review Notes (<span data-bcs-open-count>0</span> open)</summary>
               <p class="muted" style="margin:0 0 8px;font-size:0.76rem;">Notes appear in the right margin next to each line. Click any note below to jump to it.</p>
@@ -461,6 +494,12 @@
     let activeLineIndex = null;
     const collapsedNotes = new Set();
     let initializedCollapsed = false;
+    let lastWasMobile = window.matchMedia('(max-width: 960px)').matches;
+    let stubAnchorByToken = new Map();
+
+    function isMobileView() {
+      return window.matchMedia('(max-width: 960px)').matches;
+    }
 
     function isActingAdmin() {
       return Boolean(state?.is_admin && !viewAsCustomer);
@@ -471,11 +510,20 @@
       for (const token of state?.document?.stubs || []) {
         const val = String(liveStubValues[token] || '').trim();
         const rep = val
-          ? `<span class="bcs-stub-filled" title="${esc(token)}">${esc(val)}</span>`
-          : `<span class="bcs-stub-unfilled" title="Fill in right sidebar">${esc(token)}</span>`;
+          ? `<span class="bcs-stub-filled" data-stub-token="${esc(token)}" title="${esc(token)}">${esc(val)}</span>`
+          : `<span class="bcs-stub-unfilled" data-stub-token="${esc(token)}" title="Fill in the margin">${esc(token)}</span>`;
         out = out.split(esc(token)).join(rep);
       }
       return out;
+    }
+
+    function syncInlineStubSpans(token) {
+      const val = String(liveStubValues[token] || '').trim();
+      containerEl.querySelectorAll(`[data-stub-token]`).forEach((sp) => {
+        if (sp.dataset.stubToken !== token) return;
+        sp.textContent = val || token;
+        sp.className = val ? 'bcs-stub-filled' : 'bcs-stub-unfilled';
+      });
     }
 
     function groupThreads() {
@@ -500,6 +548,7 @@
     }
 
     function positionMarginCards() {
+      if (isMobileView()) return;
       const stage = q('[data-bcs-stage]');
       const rail = q('[data-bcs-margin-rail]');
       const paper = q('[data-bcs-paper]');
@@ -529,9 +578,118 @@
       rail.style.minHeight = `${Math.max(paper.offsetHeight, cursorY + 20)}px`;
     }
 
+    function buildStubCardEl(token, lineIdx, mobile) {
+      const val = String(liveStubValues[token] || '').trim();
+      const isFilled = Boolean(val);
+      const disabled = state.document.status === 'completed' || state.document.status === 'voided';
+      const lbl = token.slice(1, -1);
+      const card = document.createElement('div');
+      card.className = `bcs-margin-card stub-card ${isFilled ? 'stub-done' : ''} ${mobile ? 'bcs-mobile-break' : ''}`;
+      card.dataset.lineIdx = String(lineIdx);
+      card.dataset.stubCard = token;
+      card.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:4px;">
+          <span style="font-size:10.5px;font-weight:700;color:${isFilled ? '#047857' : '#1d4ed8'};">
+            ${isFilled ? '✓ Detail Filled' : '✎ Required Detail'}
+          </span>
+        </div>
+        <div style="font-size:11px;font-weight:600;color:#334155;margin-bottom:4px;">${esc(lbl)}</div>
+        <form data-bcs-stub-inline-form="${esc(token)}" style="display:flex;gap:5px;align-items:center;">
+          <input type="text" data-bcs-stub="${esc(token)}" value="${esc(liveStubValues[token] || '')}" placeholder="Enter ${esc(lbl.toLowerCase())}…" ${disabled ? 'disabled' : ''} />
+          ${disabled ? '' : '<button type="submit" class="btn btn-sm btn-primary" style="font-size:10.5px;padding:4px 8px;flex-shrink:0;">Save</button>'}
+        </form>
+      `;
+      return card;
+    }
+
+    function buildThreadCardEl(t, idx, mobile) {
+      const isCollapsed = collapsedNotes.has(t.id);
+      const card = document.createElement('div');
+      card.className = `bcs-margin-card ${t.status === 'resolved' ? 'resolved' : ''} ${isCollapsed ? 'collapsed' : ''} ${
+        activeLineIndex === idx ? 'is-active' : ''
+      } ${mobile ? 'bcs-mobile-break' : ''}`;
+      card.id = `bcs-note-${t.id}`;
+      card.dataset.lineIdx = String(idx);
+      card.dataset.noteId = String(t.id);
+      const dt = t.created_at ? new Date(t.created_at + 'Z').toLocaleDateString('en-US') : '';
+      const replyCount = (t.replies || []).length;
+
+      if (isCollapsed) {
+        card.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+            <span style="font-size:11px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+              ${t.status === 'resolved' ? '✓' : '💬'} ${esc(t.author_name)}: ${esc(t.body.slice(0, 38))}
+            </span>
+            <button type="button" class="btn btn-sm" style="font-size:10px;padding:1px 6px;" data-bcs-toggle-note="${t.id}">Expand</button>
+          </div>
+        `;
+      } else {
+        const isLocked = state.document.status === 'completed';
+        const resBtn = !isLocked
+          ? `<button type="button" class="btn btn-sm" style="font-size:10.5px;padding:2px 7px;" data-bcs-resolve="${t.id}" data-next-status="${
+              t.status === 'resolved' ? 'open' : 'resolved'
+            }">${t.status === 'resolved' ? 'Reopen' : 'Resolve'}</button>`
+          : '';
+        const delBtn = !isLocked
+          ? `<button type="button" class="btn btn-sm" style="font-size:10.5px;padding:2px 6px;color:#b91c1c;" data-bcs-del-note="${t.id}" title="Delete comment">✕</button>`
+          : '';
+        const repliesHtml = (t.replies || [])
+          .map((rep) => {
+            const rdt = rep.created_at ? new Date(rep.created_at + 'Z').toLocaleDateString('en-US') : '';
+            const rDel = !isLocked
+              ? `<button type="button" style="border:0;background:none;color:#94a3b8;cursor:pointer;font-size:11px;padding:0 3px;" data-bcs-del-note="${rep.id}" title="Delete reply">✕</button>`
+              : '';
+            return `<div class="bcs-margin-reply"><div style="display:flex;justify-content:space-between;gap:4px;"><span>${esc(rep.body)}</span>${rDel}</div><div style="font-size:10.5px;color:#64748b;margin-top:2px;"><strong>${esc(rep.author_name)}</strong> (${esc(rep.author_role)}) · ${esc(rdt)}</div></div>`;
+          })
+          .join('');
+        card.innerHTML = `
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:4px;">
+            <span style="font-size:10.5px;color:#64748b;"><strong>${esc(t.author_name)}</strong> · ${esc(dt)}${replyCount ? ` · ${replyCount}r` : ''}</span>
+            <div style="display:flex;gap:3px;">
+              ${resBtn}
+              ${delBtn}
+              <button type="button" class="btn btn-sm" style="font-size:10.5px;padding:1px 6px;" data-bcs-toggle-note="${t.id}" title="Collapse note">−</button>
+            </div>
+          </div>
+          <div style="font-weight:500;">${esc(t.body)}</div>
+          ${repliesHtml}
+          ${
+            t.status === 'open'
+              ? `<form data-bcs-reply-form="${t.id}" style="margin-top:6px;">
+                  <textarea rows="2" placeholder="Reply…" required></textarea>
+                  <div style="display:flex;justify-content:flex-end;"><button type="submit" class="btn btn-sm btn-primary" style="font-size:10.5px;padding:2px 9px;">Reply</button></div>
+                </form>`
+              : ''
+          }
+        `;
+      }
+      return card;
+    }
+
+    function buildComposerCardEl(idx, mobile) {
+      const comp = document.createElement('div');
+      comp.className = `bcs-margin-card is-active ${mobile ? 'bcs-mobile-break' : ''}`;
+      comp.dataset.lineIdx = String(idx);
+      comp.innerHTML = `
+        <div style="font-weight:700;font-size:11.5px;margin-bottom:4px;color:#b45309;">New Review Note</div>
+        <form data-bcs-new-note="${idx}">
+          <textarea rows="3" placeholder="Add a comment or requested change for this line…" required></textarea>
+          <div style="display:flex;justify-content:flex-end;gap:6px;">
+            <button type="button" class="btn btn-sm" data-bcs-cancel-inline style="font-size:10.5px;padding:2px 8px;">Cancel</button>
+            <button type="submit" class="btn btn-sm btn-primary" style="font-size:10.5px;padding:2px 9px;">Post</button>
+          </div>
+        </form>
+      `;
+      return comp;
+    }
+
     function renderMarginRail() {
       const rail = q('[data-bcs-margin-rail]');
       if (!rail) return;
+      if (isMobileView()) {
+        rail.innerHTML = '';
+        return;
+      }
       const { roots, bySection } = groupThreads();
       if (!initializedCollapsed && roots.length) {
         roots.forEach((r) => {
@@ -540,8 +698,15 @@
         initializedCollapsed = true;
       }
 
+      const stubsByLine = new Map();
+      for (const [token, lineIdx] of stubAnchorByToken.entries()) {
+        const arr = stubsByLine.get(lineIdx) || [];
+        arr.push(token);
+        stubsByLine.set(lineIdx, arr);
+      }
+
       rail.innerHTML = '';
-      const hasAny = roots.length > 0 || activeComposerIndex !== null;
+      const hasAny = roots.length > 0 || activeComposerIndex !== null || stubAnchorByToken.size > 0;
       rail.classList.toggle('bcs-margin-empty', !hasAny);
       if (!hasAny) {
         rail.innerHTML =
@@ -551,90 +716,22 @@
       }
 
       const sectionKeys = Array.from(
-        new Set([...bySection.keys(), ...(activeComposerIndex !== null ? [activeComposerIndex] : [])])
+        new Set([
+          ...bySection.keys(),
+          ...stubsByLine.keys(),
+          ...(activeComposerIndex !== null ? [activeComposerIndex] : []),
+        ])
       ).sort((a, b) => a - b);
 
       for (const idx of sectionKeys) {
-        const threads = bySection.get(idx) || [];
-        for (const t of threads) {
-          const isCollapsed = collapsedNotes.has(t.id);
-          const card = document.createElement('div');
-          card.className = `bcs-margin-card ${t.status === 'resolved' ? 'resolved' : ''} ${isCollapsed ? 'collapsed' : ''} ${
-            activeLineIndex === idx ? 'is-active' : ''
-          }`;
-          card.id = `bcs-note-${t.id}`;
-          card.dataset.lineIdx = String(idx);
-          card.dataset.noteId = String(t.id);
-          const dt = t.created_at ? new Date(t.created_at + 'Z').toLocaleDateString('en-US') : '';
-          const replyCount = (t.replies || []).length;
-
-          if (isCollapsed) {
-            card.innerHTML = `
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
-                <span style="font-size:11px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                  ${t.status === 'resolved' ? '✓' : '💬'} ${esc(t.author_name)}: ${esc(t.body.slice(0, 38))}
-                </span>
-                <button type="button" class="btn btn-sm" style="font-size:10px;padding:1px 6px;" data-bcs-toggle-note="${t.id}">Expand</button>
-              </div>
-            `;
-          } else {
-            const isLocked = state.document.status === 'completed';
-            const resBtn = !isLocked
-              ? `<button type="button" class="btn btn-sm" style="font-size:10.5px;padding:2px 7px;" data-bcs-resolve="${t.id}" data-next-status="${
-                  t.status === 'resolved' ? 'open' : 'resolved'
-                }">${t.status === 'resolved' ? 'Reopen' : 'Resolve'}</button>`
-              : '';
-            const delBtn = !isLocked
-              ? `<button type="button" class="btn btn-sm" style="font-size:10.5px;padding:2px 6px;color:#b91c1c;" data-bcs-del-note="${t.id}" title="Delete comment">✕</button>`
-              : '';
-            const repliesHtml = (t.replies || [])
-              .map((rep) => {
-                const rdt = rep.created_at ? new Date(rep.created_at + 'Z').toLocaleDateString('en-US') : '';
-                const rDel = !isLocked
-                  ? `<button type="button" style="border:0;background:none;color:#94a3b8;cursor:pointer;font-size:11px;padding:0 3px;" data-bcs-del-note="${rep.id}" title="Delete reply">✕</button>`
-                  : '';
-                return `<div class="bcs-margin-reply"><div style="display:flex;justify-content:space-between;gap:4px;"><span>${esc(rep.body)}</span>${rDel}</div><div style="font-size:10.5px;color:#64748b;margin-top:2px;"><strong>${esc(rep.author_name)}</strong> (${esc(rep.author_role)}) · ${esc(rdt)}</div></div>`;
-              })
-              .join('');
-            card.innerHTML = `
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:4px;">
-                <span style="font-size:10.5px;color:#64748b;"><strong>${esc(t.author_name)}</strong> · ${esc(dt)}${replyCount ? ` · ${replyCount}r` : ''}</span>
-                <div style="display:flex;gap:3px;">
-                  ${resBtn}
-                  ${delBtn}
-                  <button type="button" class="btn btn-sm" style="font-size:10.5px;padding:1px 6px;" data-bcs-toggle-note="${t.id}" title="Collapse note">−</button>
-                </div>
-              </div>
-              <div style="font-weight:500;">${esc(t.body)}</div>
-              ${repliesHtml}
-              ${
-                t.status === 'open'
-                  ? `<form data-bcs-reply-form="${t.id}" style="margin-top:6px;">
-                      <textarea rows="2" placeholder="Reply…" required></textarea>
-                      <div style="display:flex;justify-content:flex-end;"><button type="submit" class="btn btn-sm btn-primary" style="font-size:10.5px;padding:2px 9px;">Reply</button></div>
-                    </form>`
-                  : ''
-              }
-            `;
-          }
-          rail.appendChild(card);
+        for (const token of stubsByLine.get(idx) || []) {
+          rail.appendChild(buildStubCardEl(token, idx, false));
         }
-
+        for (const t of bySection.get(idx) || []) {
+          rail.appendChild(buildThreadCardEl(t, idx, false));
+        }
         if (activeComposerIndex === idx) {
-          const comp = document.createElement('div');
-          comp.className = 'bcs-margin-card is-active';
-          comp.dataset.lineIdx = String(idx);
-          comp.innerHTML = `
-            <div style="font-weight:700;font-size:11.5px;margin-bottom:4px;color:#b45309;">New Review Note</div>
-            <form data-bcs-new-note="${idx}">
-              <textarea rows="3" placeholder="Add a comment or requested change for this line…" required></textarea>
-              <div style="display:flex;justify-content:flex-end;gap:6px;">
-                <button type="button" class="btn btn-sm" data-bcs-cancel-inline style="font-size:10.5px;padding:2px 8px;">Cancel</button>
-                <button type="submit" class="btn btn-sm btn-primary" style="font-size:10.5px;padding:2px 9px;">Post</button>
-              </div>
-            </form>
-          `;
-          rail.appendChild(comp);
+          rail.appendChild(buildComposerCardEl(idx, false));
         }
       }
 
@@ -650,8 +747,19 @@
           : `<p style="white-space:pre-wrap;">${esc(cleanedMd)}</p>`;
       bodyEl.innerHTML = applyStubsToHtml(rawHtml);
 
-      const { bySection } = groupThreads();
+      const { roots, bySection } = groupThreads();
+      if (!initializedCollapsed && roots.length) {
+        roots.forEach((r) => {
+          if (r.status === 'resolved') collapsedNotes.add(r.id);
+        });
+        initializedCollapsed = true;
+      }
+
+      const mobile = isMobileView();
+      stubAnchorByToken = new Map();
+      const allStubs = state.document.stubs || [];
       const blocks = Array.from(bodyEl.querySelectorAll('h1, h2, h3, p, li, tr'));
+
       blocks.forEach((el, idx) => {
         const text = (el.textContent || '').trim();
         if (!text) return;
@@ -661,17 +769,39 @@
         if (threads.some((t) => t.status === 'open')) el.classList.add('has-notes');
         if (activeLineIndex === idx) el.classList.add('is-active');
 
+        // Map any bracketed stubs that first appear on this line
+        const lineStubs = [];
+        el.querySelectorAll('[data-stub-token]').forEach((sp) => {
+          const tok = sp.dataset.stubToken;
+          if (tok && !stubAnchorByToken.has(tok)) {
+            stubAnchorByToken.set(tok, idx);
+            lineStubs.push(tok);
+          }
+        });
+
         const trig = document.createElement('button');
         trig.type = 'button';
         trig.className = 'bcs-line-trigger';
         trig.textContent = '+ Note';
         const openAt = (ev) => {
+          if (ev.target.closest('.bcs-mobile-break')) return;
+          const stubHit = ev.target.closest('[data-stub-token]');
+          if (stubHit) {
+            ev.stopPropagation();
+            const tok = stubHit.dataset.stubToken;
+            const inp = Array.from(containerEl.querySelectorAll('input[data-bcs-stub]')).find((i) => i.dataset.bcsStub === tok);
+            if (inp) {
+              inp.focus();
+              inp.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+            return;
+          }
           ev.stopPropagation();
           activeLineIndex = idx;
           activeComposerIndex = idx;
           activeComposerExcerpt = text.replace(/\+ Note$/, '').trim().slice(0, 180);
           renderPaper();
-          const ta = q(`[data-bcs-margin-rail] [data-bcs-new-note="${idx}"] textarea`);
+          const ta = containerEl.querySelector(`[data-bcs-new-note="${idx}"] textarea`);
           if (ta) {
             ta.focus();
             ta.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -680,7 +810,28 @@
         trig.addEventListener('click', openAt);
         el.appendChild(trig);
         el.addEventListener('click', openAt);
+
+        if (mobile) {
+          const showComp = activeComposerIndex === idx;
+          if (lineStubs.length || threads.length || showComp) {
+            const frag = document.createDocumentFragment();
+            lineStubs.forEach((tok) => frag.appendChild(buildStubCardEl(tok, idx, true)));
+            threads.forEach((t) => frag.appendChild(buildThreadCardEl(t, idx, true)));
+            if (showComp) frag.appendChild(buildComposerCardEl(idx, true));
+            if (el.tagName === 'TR') {
+              const tbl = el.closest('table');
+              if (tbl && tbl.parentNode) tbl.parentNode.insertBefore(frag, tbl.nextSibling);
+            } else if (el.parentNode) {
+              el.parentNode.insertBefore(frag, el.nextSibling);
+            }
+          }
+        }
       });
+
+      // Fallback anchor any stub not matched inside blocks to line 0
+      for (const tok of allStubs) {
+        if (!stubAnchorByToken.has(tok)) stubAnchorByToken.set(tok, 0);
+      }
 
       renderMarginRail();
     }
@@ -703,27 +854,6 @@
         signBtn.disabled = false;
         signBtn.title = '';
       }
-    }
-
-    function renderStubs() {
-      const stubs = state.document.stubs || [];
-      const card = q('[data-bcs-stubs-card]');
-      if (!stubs.length) {
-        card.classList.add('hidden');
-        return;
-      }
-      card.classList.remove('hidden');
-      const unfilled = stubs.filter((t) => !String(liveStubValues[t] || '').trim()).length;
-      const cntEl = q('[data-bcs-stubs-count]');
-      if (cntEl) cntEl.textContent = unfilled ? `${unfilled} left` : '✓ done';
-      const disabled = state.document.status === 'completed' || state.document.status === 'voided';
-      q('[data-bcs-stubs-wrap]').innerHTML = stubs
-        .map((t, i) => {
-          const lbl = t.slice(1, -1);
-          return `<div class="bcs-field"><label for="bcs-stub-${i}">${esc(lbl)}</label><input type="text" id="bcs-stub-${i}" data-bcs-stub="${esc(t)}" value="${esc(liveStubValues[t] || '')}" placeholder="Enter ${esc(lbl.toLowerCase())}…" ${disabled ? 'disabled' : ''} /></div>`;
-        })
-        .join('');
-      q('[data-bcs-save-stubs]').classList.toggle('hidden', disabled);
     }
 
     function renderSigners() {
@@ -882,7 +1012,6 @@
       q('[data-bcs-stage]').classList.toggle('hidden', editMode);
       q('[data-bcs-editor]').classList.toggle('hidden', !editMode);
 
-      renderStubs();
       renderGate();
       renderPaper();
       renderNotesList();
@@ -1062,29 +1191,6 @@
       }
     });
 
-    q('[data-bcs-stubs-wrap]').addEventListener('input', (e) => {
-      const inp = e.target.closest('[data-bcs-stub]');
-      if (!inp) return;
-      liveStubValues[inp.dataset.bcsStub] = inp.value;
-      renderGate();
-      renderPaper();
-    });
-
-    q('[data-bcs-stubs-form]').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      clearBanner();
-      try {
-        await api(`/api/contracts/${encodeURIComponent(docKey)}/stubs`, {
-          method: 'PATCH',
-          body: JSON.stringify({ stub_values: liveStubValues }),
-        });
-        showBanner('Saved bracketed details — preview & PDF updated!');
-        await load();
-      } catch (err) {
-        showBanner(err.message, true);
-      }
-    });
-
     q('[data-bcs-add-signer]').addEventListener('click', () => {
       draftSigners.push({ name: '', email: '', signer_key: `signer-${draftSigners.length + 1}`, role_label: '' });
       renderSigners();
@@ -1118,10 +1224,29 @@
       toggleToolsBtn.textContent = hidden ? 'Show Tools' : 'Hide Tools';
       requestAnimationFrame(positionMarginCards);
     });
-    window.addEventListener('resize', () => requestAnimationFrame(positionMarginCards));
+    window.addEventListener('resize', () => {
+      const nowMobile = isMobileView();
+      if (nowMobile !== lastWasMobile) {
+        lastWasMobile = nowMobile;
+        if (state) renderPaper();
+      } else {
+        requestAnimationFrame(positionMarginCards);
+      }
+    });
 
-    const marginRail = q('[data-bcs-margin-rail]');
-    marginRail.addEventListener('click', async (e) => {
+    const stageEl = q('[data-bcs-stage]');
+    stageEl.addEventListener('input', (e) => {
+      const inp = e.target.closest('input[data-bcs-stub]');
+      if (!inp) return;
+      const tok = inp.dataset.bcsStub;
+      liveStubValues[tok] = inp.value;
+      syncInlineStubSpans(tok);
+      const card = inp.closest('.bcs-margin-card.stub-card');
+      if (card) card.classList.toggle('stub-done', Boolean(inp.value.trim()));
+      renderGate();
+    });
+
+    stageEl.addEventListener('click', async (e) => {
       if (e.target.closest('[data-bcs-cancel-inline]')) {
         e.stopPropagation();
         activeComposerIndex = null;
@@ -1134,7 +1259,8 @@
         const id = Number(toggleBtn.dataset.bcsToggleNote);
         if (collapsedNotes.has(id)) collapsedNotes.delete(id);
         else collapsedNotes.add(id);
-        renderMarginRail();
+        if (isMobileView()) renderPaper();
+        else renderMarginRail();
         return;
       }
       const delBtn = e.target.closest('[data-bcs-del-note]');
@@ -1169,12 +1295,13 @@
         return;
       }
       const card = e.target.closest('.bcs-margin-card[data-line-idx]');
-      if (card && !e.target.closest('form, button, textarea')) {
+      if (card && !e.target.closest('form, button, textarea, input')) {
         const lineIdx = Number(card.dataset.lineIdx);
         const noteId = Number(card.dataset.noteId || 0);
         if (noteId && collapsedNotes.has(noteId)) {
           collapsedNotes.delete(noteId);
-          renderMarginRail();
+          if (isMobileView()) renderPaper();
+          else renderMarginRail();
         }
         activeLineIndex = lineIdx;
         containerEl.querySelectorAll('.bcs-commentable.is-active, .bcs-margin-card.is-active').forEach((n) => n.classList.remove('is-active'));
@@ -1187,7 +1314,23 @@
       }
     });
 
-    marginRail.addEventListener('submit', async (e) => {
+    stageEl.addEventListener('submit', async (e) => {
+      const stubForm = e.target.closest('[data-bcs-stub-inline-form]');
+      if (stubForm) {
+        e.preventDefault();
+        clearBanner();
+        try {
+          await api(`/api/contracts/${encodeURIComponent(docKey)}/stubs`, {
+            method: 'PATCH',
+            body: JSON.stringify({ stub_values: liveStubValues }),
+          });
+          showBanner('Saved required detail — preview & PDF updated!');
+          await load();
+        } catch (err) {
+          showBanner(err.message, true);
+        }
+        return;
+      }
       const newForm = e.target.closest('[data-bcs-new-note]');
       if (newForm) {
         e.preventDefault();

@@ -404,6 +404,22 @@
       .bcs-signer-box { border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin-bottom: 8px; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
       .bcs-signer-box input { font-size: 0.78rem; padding: 5px 7px; width: 100%; }
       .bcs-mono { font-family: 'JetBrains Mono', monospace; font-size: 0.78rem; }
+      .bcs-modal-backdrop {
+        position: fixed; inset: 0; z-index: 9999;
+        background: rgba(2, 6, 23, 0.72); backdrop-filter: blur(3px);
+        display: flex; align-items: center; justify-content: center; padding: 16px;
+      }
+      .bcs-modal-backdrop.hidden { display: none !important; }
+      .bcs-modal-box {
+        width: 100%; max-width: 460px;
+        background: var(--surface, #0f172a); color: var(--text, #e2e8f0);
+        border: 1px solid var(--border, #334155); border-radius: 12px;
+        padding: 20px 22px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+        font-family: 'Plus Jakarta Sans', Helvetica, Arial, sans-serif;
+      }
+      .bcs-modal-title { margin: 0 0 8px; font-size: 1.02rem; font-weight: 700; }
+      .bcs-modal-msg { margin: 0 0 18px; font-size: 0.88rem; line-height: 1.5; color: var(--muted, #94a3b8); }
+      .bcs-modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
     `;
     document.head.appendChild(style);
   }
@@ -571,6 +587,17 @@
             </details>
           </aside>
         </div>
+
+        <div class="bcs-modal-backdrop hidden" data-bcs-modal role="dialog" aria-modal="true">
+          <div class="bcs-modal-box">
+            <h3 class="bcs-modal-title" data-bcs-modal-title></h3>
+            <p class="bcs-modal-msg" data-bcs-modal-msg></p>
+            <div class="bcs-modal-actions">
+              <button type="button" class="btn btn-sm" data-bcs-modal-cancel>Cancel</button>
+              <button type="button" class="btn btn-sm btn-primary" data-bcs-modal-ok>Confirm</button>
+            </div>
+          </div>
+        </div>
       </div>
     `;
 
@@ -583,6 +610,43 @@
     }
     function clearBanner() {
       bannerEl.classList.add('hidden');
+    }
+
+    function confirmModal({ title, message, confirmLabel = 'Confirm', danger = false }) {
+      return new Promise((resolve) => {
+        const backdrop = q('[data-bcs-modal]');
+        const titleEl = q('[data-bcs-modal-title]');
+        const msgEl = q('[data-bcs-modal-msg]');
+        const okBtn = q('[data-bcs-modal-ok]');
+        const cancelBtn = q('[data-bcs-modal-cancel]');
+        titleEl.textContent = title || 'Confirm';
+        msgEl.textContent = message || '';
+        okBtn.textContent = confirmLabel;
+        okBtn.className = `btn btn-sm ${danger ? 'btn-danger' : 'btn-primary'}`;
+        backdrop.classList.remove('hidden');
+
+        const cleanup = (val) => {
+          backdrop.classList.add('hidden');
+          okBtn.removeEventListener('click', onOk);
+          cancelBtn.removeEventListener('click', onCancel);
+          backdrop.removeEventListener('click', onBackdrop);
+          document.removeEventListener('keydown', onKey);
+          resolve(val);
+        };
+        const onOk = () => cleanup(true);
+        const onCancel = () => cleanup(false);
+        const onBackdrop = (ev) => {
+          if (ev.target === backdrop) cleanup(false);
+        };
+        const onKey = (ev) => {
+          if (ev.key === 'Escape') cleanup(false);
+        };
+        okBtn.addEventListener('click', onOk);
+        cancelBtn.addEventListener('click', onCancel);
+        backdrop.addEventListener('click', onBackdrop);
+        document.addEventListener('keydown', onKey);
+        okBtn.focus();
+      });
     }
 
     let state = null;
@@ -1275,14 +1339,12 @@
     }
 
     q('[data-bcs-delete]')?.addEventListener('click', async () => {
-      const ok = window.brivosonDialog
-        ? await window.brivosonDialog.confirm({
-            title: 'Delete Draft Contract',
-            message: `Permanently delete draft ${docKey}? This cannot be undone.`,
-            confirmLabel: 'Delete Draft',
-            danger: true,
-          })
-        : window.confirm(`Permanently delete draft ${docKey}?`);
+      const ok = await confirmModal({
+        title: 'Delete Draft Contract',
+        message: `Permanently delete draft ${docKey}? This cannot be undone.`,
+        confirmLabel: 'Delete Draft',
+        danger: true,
+      });
       if (!ok) return;
       clearBanner();
       try {
@@ -1305,16 +1367,14 @@
 
     q('[data-bcs-void]')?.addEventListener('click', async () => {
       const adminMode = isActingAdmin();
-      const ok = window.brivosonDialog
-        ? await window.brivosonDialog.confirm({
-            title: adminMode ? 'Void Contract' : 'Reject Contract',
-            message: adminMode
-              ? 'Void this pending contract? All signing links will be invalidated. You can reopen it as a draft afterward.'
-              : 'Reject and void this contract? Brivoson will be notified so they can revise and reopen it for you.',
-            confirmLabel: adminMode ? 'Void Contract' : 'Reject Contract',
-            danger: true,
-          })
-        : window.confirm(adminMode ? 'Void this pending contract?' : 'Reject and void this contract?');
+      const ok = await confirmModal({
+        title: adminMode ? 'Void Contract' : 'Reject Contract',
+        message: adminMode
+          ? 'Void this pending contract? All signing links will be invalidated. You can reopen it as a draft afterward.'
+          : 'Reject and void this contract? Brivoson will be notified so they can revise and reopen it for you.',
+        confirmLabel: adminMode ? 'Void Contract' : 'Reject Contract',
+        danger: true,
+      });
       if (!ok) return;
       clearBanner();
       try {
@@ -1327,13 +1387,11 @@
     });
 
     q('[data-bcs-reopen]')?.addEventListener('click', async () => {
-      const ok = window.brivosonDialog
-        ? await window.brivosonDialog.confirm({
-            title: 'Reopen Contract for Editing',
-            message: 'Unlock this contract back to Draft so you can edit it? Any existing signing links or partial signatures will be cleared.',
-            confirmLabel: 'Reopen Draft',
-          })
-        : window.confirm('Reopen this contract back to Draft for editing?');
+      const ok = await confirmModal({
+        title: 'Reopen Contract for Editing',
+        message: 'Unlock this contract back to Draft so you can edit it? Any existing signing links or partial signatures will be cleared.',
+        confirmLabel: 'Reopen Draft',
+      });
       if (!ok) return;
       clearBanner();
       try {
@@ -1563,17 +1621,13 @@
         clearBanner();
         let confirmReset = false;
         if (state.document.status === 'pending') {
-          const ok = window.brivosonDialog
-            ? await window.brivosonDialog.confirm({
-                title: 'Void Existing Signatures & Update Contract?',
-                message:
-                  'Changing this detail will void the current pending contract, clear any signatures already collected, and require all parties to re-sign the updated contract. Do you wish to void and save this change now?',
-                confirmLabel: 'Void & Save Change',
-                danger: true,
-              })
-            : window.confirm(
-                'Changing this detail will void the current pending contract and require all parties to re-sign. Do you wish to void and save this change now?'
-              );
+          const ok = await confirmModal({
+            title: 'Void Existing Signatures & Update Contract?',
+            message:
+              'Changing this detail will void the current pending contract, clear any signatures already collected, and require all parties to re-sign the updated contract. Do you wish to void and save this change now?',
+            confirmLabel: 'Void & Save Change',
+            danger: true,
+          });
           if (!ok) return;
           confirmReset = true;
         }

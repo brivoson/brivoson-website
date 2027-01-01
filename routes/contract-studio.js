@@ -8,6 +8,9 @@ const {
   recordDocumentRevision,
   getDocumentPdfBuffer,
   sanitizePdfFilename,
+  parseStubValues,
+  extractBracketStubs,
+  getContractSigningBlockers,
 } = require('../lib/documents');
 const {
   isStripeConfigured,
@@ -167,6 +170,10 @@ function createContractStudioRouter() {
       .prepare('SELECT * FROM document_invoices WHERE document_id = ? ORDER BY id DESC')
       .all(doc.id);
 
+    const stubValues = parseStubValues(doc.stub_values_json);
+    const stubs = extractBracketStubs(doc.content_md || '');
+    const signingBlockers = getContractSigningBlockers(doc);
+
     res.json({
       document: {
         id: doc.id,
@@ -180,16 +187,52 @@ function createContractStudioRouter() {
         billing_deposit_pct: Number(doc.billing_deposit_pct ?? 50),
         billing_monthly_cents: Number(doc.billing_monthly_cents || 0),
         billing_auto_invoice: Boolean(doc.billing_auto_invoice),
+        stub_values: stubValues,
+        stubs,
         created_at: doc.created_at,
         updated_at: doc.updated_at,
         completed_at: doc.completed_at,
       },
+      signing_blockers: signingBlockers,
       signers,
       comments,
       invoices,
       project: access.project ? { slug: access.project.slug, name: access.project.name, stripe_customer_id: access.project.stripe_customer_id } : null,
       is_admin: access.isAdmin,
       stripe_configured: isStripeConfigured(),
+    });
+  });
+
+  // PATCH /api/contracts/:key/stubs — BOTH customers & admins can fill bracketed placeholders
+  router.patch('/:key/stubs', requireAuth, (req, res) => {
+    const doc = findDocumentByIdOrKey(req.params.key);
+    if (!doc) return res.status(404).json({ error: 'contract not found' });
+
+    const access = checkContractAccess(req.user, doc);
+    if (!access.allowed) return res.status(403).json({ error: 'you do not have access to this contract' });
+    if (doc.status === 'completed' || doc.status === 'voided') {
+      return res.status(409).json({ error: 'Completed or voided contracts cannot be modified.' });
+    }
+
+    const incoming = req.body?.stub_values;
+    if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
+      return res.status(400).json({ error: 'stub_values object is required.' });
+    }
+
+    const allowedStubs = new Set(extractBracketStubs(doc.content_md || ''));
+    const merged = { ...parseStubValues(doc.stub_values_json) };
+    for (const [k, v] of Object.entries(incoming)) {
+      if (!allowedStubs.has(k)) continue;
+      merged[k] = String(v ?? '').trim().slice(0, 400);
+    }
+
+    const nextJson = JSON.stringify(merged);
+    db.prepare("UPDATE documents SET stub_values_json = ?, updated_at = datetime('now') WHERE id = ?").run(nextJson, doc.id);
+    const updatedDoc = { ...doc, stub_values_json: nextJson };
+    res.json({
+      ok: true,
+      stub_values: merged,
+      signing_blockers: getContractSigningBlockers(updatedDoc),
     });
   });
 
@@ -247,20 +290,28 @@ function createContractStudioRouter() {
     const access = checkContractAccess(req.user, doc);
     if (!access.allowed) return res.status(403).json({ error: 'you do not have access to this contract' });
 
-    const sectionIndex = Math.max(0, Number(req.body?.section_index) || 0);
-    const lineExcerpt = String(req.body?.line_excerpt || '').trim().slice(0, 220);
+    const parentId = req.body?.parent_id ? Number(req.body.parent_id) : null;
+    let sectionIndex = Math.max(0, Number(req.body?.section_index) || 0);
+    let lineExcerpt = String(req.body?.line_excerpt || '').trim().slice(0, 220);
     const commentBody = String(req.body?.body || '').trim();
     if (!commentBody) return res.status(400).json({ error: 'Comment text is required.' });
+
+    if (parentId) {
+      const parent = db.prepare('SELECT id, section_index, line_excerpt FROM document_line_comments WHERE id = ? AND document_id = ?').get(parentId, doc.id);
+      if (!parent) return res.status(404).json({ error: 'Parent note not found.' });
+      sectionIndex = parent.section_index;
+      lineExcerpt = parent.line_excerpt;
+    }
 
     const authorName = req.user.display_name || req.user.username || 'Client';
     const authorRole = access.isAdmin ? 'admin' : 'client';
 
     const info = db
       .prepare(
-        `INSERT INTO document_line_comments (document_id, section_index, line_excerpt, author_name, author_role, body, status)
-         VALUES (?, ?, ?, ?, ?, ?, 'open')`
+        `INSERT INTO document_line_comments (document_id, parent_id, section_index, line_excerpt, author_name, author_role, body, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'open')`
       )
-      .run(doc.id, sectionIndex, lineExcerpt, authorName, authorRole, commentBody);
+      .run(doc.id, parentId, sectionIndex, lineExcerpt, authorName, authorRole, commentBody);
 
     // Mirror client disagreement note onto the linked task so admins see it in Activity immediately
     if (access.task) {

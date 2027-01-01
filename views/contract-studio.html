@@ -124,6 +124,59 @@
       white-space: nowrap;
     }
     .commentable-block:hover .line-note-trigger { display: inline-block; }
+    .inline-thread-box {
+      margin: 6px 0 12px 12px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #f59e0b;
+      border-left: 4px solid #d97706;
+      background: #fffbeb;
+      color: #1e293b;
+      font-family: 'Plus Jakarta Sans', Helvetica, Arial, sans-serif;
+      font-size: 12.5px;
+      line-height: 1.45;
+    }
+    .inline-thread-box.resolved-thread {
+      border-color: #cbd5e1;
+      border-left-color: #10b981;
+      background: #f8fafc;
+      opacity: 0.85;
+    }
+    .inline-reply-item {
+      margin-top: 6px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+    }
+    .inline-thread-box textarea {
+      width: 100%;
+      margin: 6px 0;
+      padding: 6px 8px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      background: #ffffff;
+      color: #0f172a;
+      font-family: inherit;
+      font-size: 12.5px;
+    }
+    .stub-unfilled-highlight {
+      display: inline-block;
+      padding: 0 4px;
+      border-radius: 4px;
+      background: #fef3c7;
+      border: 1px dashed #d97706;
+      color: #92400e;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+      font-weight: 700;
+      font-size: 12.5px;
+    }
+    .stub-filled-highlight {
+      background: rgba(16, 185, 129, 0.14);
+      border-bottom: 1.5px solid #059669;
+      padding: 0 2px;
+      border-radius: 2px;
+    }
     .studio-sidebar {
       border-left: 1px solid var(--border);
       background: var(--surface);
@@ -224,26 +277,31 @@
         </section>
       </main>
 
-      <!-- Right Sidebar: Line-Specific Notes + Attached Stripe Invoices -->
+      <!-- Right Sidebar: Signing Gate + Fillable Brackets + Jump List + Attached Stripe Invoices -->
       <aside class="studio-sidebar">
-        <!-- Line-Specific Comment Composer (opens inline when clicking any line) -->
-        <div id="line-comment-composer" class="side-card hidden" style="border-color:#d97706;">
-          <h3>Add Note on Selected Line</h3>
-          <div id="composer-excerpt" class="note-excerpt"></div>
-          <form id="comment-form">
-            <textarea id="comment-body-input" rows="3" placeholder="Explain what you'd like changed or clarified on this line…" required style="width:100%;margin-bottom:8px;"></textarea>
-            <div style="display:flex;gap:6px;justify-content:flex-end;">
-              <button type="button" id="composer-cancel-btn" class="btn btn-sm">Cancel</button>
-              <button type="submit" class="btn btn-sm btn-primary">Post Note</button>
-            </div>
+        <!-- Signing Readiness Gate -->
+        <div id="signing-gate-card" class="side-card">
+          <h3>Signing Readiness</h3>
+          <div id="signing-gate-body" style="font-size:0.82rem;">Checking…</div>
+        </div>
+
+        <!-- Fill Bracketed Placeholders (Available to Customer & Admin) -->
+        <div id="stubs-card" class="side-card hidden">
+          <h3>Fill Required Details</h3>
+          <p class="muted" style="margin:0 0 10px;font-size:0.78rem;">
+            Complete all bracketed items below. The contract preview updates live as you type.
+          </p>
+          <form id="stubs-form">
+            <div id="stubs-inputs-wrap"></div>
+            <button type="submit" id="save-stubs-btn" class="btn btn-sm btn-primary" style="width:100%;margin-top:6px;">Save Details</button>
           </form>
         </div>
 
-        <!-- Review Notes & Disagreements -->
+        <!-- Review Notes Jump List -->
         <div class="side-card">
-          <h3>Line Review Notes</h3>
+          <h3>Line Notes (<span id="open-notes-count">0</span> open)</h3>
           <p class="muted" style="margin:0 0 10px;font-size:0.78rem;">
-            Click any paragraph, bullet, or table row in the contract to leave a note on that specific line.
+            Click any line on the contract to add or reply to a note right next to that line. All notes must be resolved before signing.
           </p>
           <div id="comments-list">
             <p class="muted" style="margin:0;font-size:0.82rem;">No line notes yet.</p>

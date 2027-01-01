@@ -853,17 +853,13 @@ router.get('/projects/:slug/contracts/:docId/pdf', requireAuth, async (req, res)
   }
 
   try {
-    let pdfBuf = getDocumentPdfBuffer(doc);
-    if (!pdfBuf) {
-      const signers = db.prepare('SELECT * FROM document_signers WHERE document_id = ? ORDER BY sign_order ASC, id ASC').all(doc.id);
-      const events = db.prepare('SELECT * FROM document_events WHERE document_id = ? ORDER BY id ASC').all(doc.id);
-      pdfBuf = await renderPdfBuffer({ document: doc, signers, events });
-    }
+    const rendered = await getDocumentPdfBuffer(doc.id);
+    if (!rendered || !rendered.buffer) return res.status(404).json({ error: 'contract PDF not found' });
     const filename = sanitizePdfFilename(doc.title, doc.doc_key);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.send(pdfBuf);
+    res.send(rendered.buffer);
   } catch (err) {
     console.error('Portal contract PDF error:', err.message);
     res.status(500).json({ error: 'Unable to render contract PDF.' });

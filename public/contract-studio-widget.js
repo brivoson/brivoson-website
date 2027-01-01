@@ -259,8 +259,36 @@
         background: #fffbeb; color: #b45309; cursor: pointer; white-space: nowrap;
       }
       .bcs-commentable:hover .bcs-line-trigger { display: inline-block; }
-      .bcs-stub-unfilled { display: inline-block; padding: 0 4px; border-radius: 4px; background: #fef3c7; border: 1px dashed #d97706; color: #92400e; font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 700; font-size: 12.5px; }
-      .bcs-stub-filled { background: rgba(16, 185, 129, 0.14); border-bottom: 1.5px solid #059669; padding: 0 2px; border-radius: 2px; }
+      .bcs-stub-unfilled { display: inline-block; padding: 0 4px; border-radius: 4px; background: #fef3c7; border: 1px dashed #d97706; color: #92400e; font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 700; font-size: 12.5px; cursor: pointer; }
+      .bcs-stub-filled { background: rgba(16, 185, 129, 0.14); border-bottom: 1.5px solid #059669; padding: 0 2px; border-radius: 2px; cursor: pointer; }
+      .bcs-sig-box {
+        display: inline-flex; flex-direction: column; gap: 3px; min-width: 175px; max-width: 100%;
+        padding: 7px 10px 6px; border-radius: 6px;
+        border: 1.5px dashed #d97706; background: #fffbeb;
+        font-family: 'Plus Jakarta Sans', Helvetica, Arial, sans-serif; color: #92400e; vertical-align: middle;
+      }
+      .bcs-sig-box.signed {
+        border-style: solid; border-color: #10b981; background: #f0fdf4; color: #065f46;
+      }
+      .bcs-sig-top { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; letter-spacing: 0.02em; }
+      .bcs-sig-line { border-bottom: 1px dotted #cbd5e1; height: 14px; margin: 1px 0; }
+      .bcs-sig-sub { font-size: 10px; color: #64748b; font-weight: 500; }
+      .bcs-sig-img { max-height: 36px; max-width: 180px; object-fit: contain; display: block; margin: 2px 0; }
+      .bcs-sig-cursive { font-family: Georgia, 'Times New Roman', serif; font-style: italic; font-size: 16px; color: #0f172a; line-height: 1.2; }
+      .bcs-date-box {
+        display: inline-flex; align-items: center; gap: 5px;
+        padding: 4px 9px; border-radius: 5px;
+        border: 1px dashed #94a3b8; background: #f8fafc;
+        font-family: 'Plus Jakarta Sans', Helvetica, Arial, sans-serif; font-size: 11px; font-weight: 600; color: #475569;
+        white-space: nowrap;
+      }
+      .bcs-date-box.signed { border-style: solid; border-color: #10b981; background: #f0fdf4; color: #065f46; }
+      .bcs-field-box {
+        display: inline-flex; align-items: center; gap: 4px;
+        padding: 1px 7px; border-radius: 4px;
+        border-bottom: 1.5px dashed #3b82f6; background: #eff6ff;
+        font-family: 'Plus Jakarta Sans', Helvetica, Arial, sans-serif; font-size: 11.5px; font-weight: 600; color: #1d4ed8;
+      }
       .bcs-sidebar {
         border-left: 1px solid var(--border); background: var(--surface);
         padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
@@ -505,8 +533,53 @@
       return Boolean(state?.is_admin && !viewAsCustomer);
     }
 
+    const PEN_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg>';
+    const CAL_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
+
     function applyStubsToHtml(html) {
       let out = html;
+      const signersByKey = new Map(
+        (state?.signers || []).map((s) => [String(s.signer_key || '').trim().toLowerCase(), s])
+      );
+
+      // 1. Replace {{field:signerKey:Label}} tokens
+      out = out.replace(/\{\{\s*field\s*:\s*([a-z0-9_-]+)\s*:\s*([^}]+?)\s*\}\}/gi, (_m, rawKey, rawLabel) => {
+        const key = rawKey.toLowerCase();
+        const label = rawLabel.trim();
+        const s = signersByKey.get(key);
+        const val = s?.field_values?.[label];
+        if (val) return `<strong>${esc(val)}</strong>`;
+        return `<span class="bcs-field-box" title="Completed during signing">${esc(label)}</span>`;
+      });
+
+      // 2. Replace {{signature:signerKey}} / {{sig:signerKey}} tokens with a signature block graphic
+      out = out.replace(/\{\{\s*(?:signature|sig)\s*:\s*([a-z0-9_-]+)\s*\}\}/gi, (_m, rawKey) => {
+        const key = rawKey.toLowerCase();
+        const s = signersByKey.get(key);
+        const signerLabel = s && s.name && !/^\[.+\]$/.test(s.name) ? s.name : key === 'brivoson' ? 'Brivoson LLC' : 'Client Signature';
+        if (s && s.status === 'signed') {
+          const sigVisual =
+            s.signature_data && String(s.signature_data).startsWith('data:image/')
+              ? `<img class="bcs-sig-img" src="${esc(s.signature_data)}" alt="Signature" />`
+              : `<div class="bcs-sig-cursive">${esc(s.signed_name || signerLabel)}</div>`;
+          return `<span class="bcs-sig-box signed"><span class="bcs-sig-top">✓ Electronically Signed</span>${sigVisual}<span class="bcs-sig-sub">${esc(s.signed_name || signerLabel)}</span></span>`;
+        }
+        return `<span class="bcs-sig-box"><span class="bcs-sig-top">${PEN_SVG} Sign Here</span><span class="bcs-sig-line"></span><span class="bcs-sig-sub">${esc(signerLabel)}</span></span>`;
+      });
+
+      // 3. Replace {{date:signerKey}} tokens with a clean date graphic
+      out = out.replace(/\{\{\s*date\s*:\s*([a-z0-9_-]+)\s*\}\}/gi, (_m, rawKey) => {
+        const key = rawKey.toLowerCase();
+        const s = signersByKey.get(key);
+        if (s && s.status === 'signed' && s.signed_at) {
+          const d = new Date(String(s.signed_at).replace(' ', 'T') + 'Z');
+          const fmt = Number.isNaN(d.getTime()) ? String(s.signed_at).slice(0, 10) : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+          return `<span class="bcs-date-box signed">${CAL_SVG} ${esc(fmt)}</span>`;
+        }
+        return `<span class="bcs-date-box">${CAL_SVG} Date Signed</span>`;
+      });
+
+      // 4. Replace [BRACKETED STUBS] with live values or clickable yellow highlights
       for (const token of state?.document?.stubs || []) {
         const val = String(liveStubValues[token] || '').trim();
         const rep = val

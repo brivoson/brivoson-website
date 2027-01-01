@@ -31,8 +31,14 @@
       .bcs-body {
         flex: 1;
         display: grid;
-        grid-template-columns: minmax(0, 1fr) 365px;
+        grid-template-columns: minmax(0, 1fr) 310px;
         min-height: 0;
+      }
+      .bcs-body.bcs-tools-hidden {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .bcs-body.bcs-tools-hidden .bcs-sidebar {
+        display: none;
       }
       @media (max-width: 1120px) {
         .bcs-body { grid-template-columns: 1fr; }
@@ -40,12 +46,105 @@
       }
       .bcs-canvas {
         background: #1e293b;
-        padding: 24px 18px 64px;
+        padding: 24px 18px 80px;
         overflow-y: auto;
         display: flex;
         flex-direction: column;
         align-items: center;
         gap: 16px;
+      }
+      .bcs-doc-stage {
+        position: relative;
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 18px;
+        width: 100%;
+        max-width: 1080px;
+      }
+      @media (max-width: 960px) {
+        .bcs-doc-stage { flex-direction: column; align-items: center; }
+        .bcs-margin-rail { width: 100% !important; max-width: 780px; position: static !important; min-height: 0 !important; }
+        .bcs-margin-card { position: static !important; margin-bottom: 10px; }
+      }
+      .bcs-margin-rail {
+        flex: 0 0 265px;
+        width: 265px;
+        position: relative;
+        min-height: 200px;
+      }
+      .bcs-margin-rail.bcs-margin-empty {
+        flex: 0 0 220px;
+        width: 220px;
+      }
+      .bcs-margin-hint {
+        padding: 12px;
+        border: 1px dashed rgba(148, 163, 184, 0.35);
+        border-radius: 8px;
+        color: #94a3b8;
+        font-family: 'Plus Jakarta Sans', sans-serif;
+        font-size: 0.78rem;
+        line-height: 1.45;
+      }
+      .bcs-margin-card {
+        position: absolute;
+        left: 0;
+        right: 0;
+        padding: 10px 11px;
+        border-radius: 8px;
+        border: 1px solid #f59e0b;
+        border-left: 4px solid #d97706;
+        background: #fffbeb;
+        color: #1e293b;
+        box-shadow: 0 8px 22px rgba(0, 0, 0, 0.25);
+        font-family: 'Plus Jakarta Sans', Helvetica, Arial, sans-serif;
+        font-size: 12px;
+        line-height: 1.42;
+        transition: top 0.16s ease, box-shadow 0.15s ease, transform 0.15s ease;
+      }
+      .bcs-margin-card::before {
+        content: '';
+        position: absolute;
+        left: -9px;
+        top: 12px;
+        border-width: 5px 5px 5px 0;
+        border-style: solid;
+        border-color: transparent #d97706 transparent transparent;
+      }
+      .bcs-margin-card.is-active {
+        box-shadow: 0 0 0 2px #f59e0b, 0 10px 26px rgba(0, 0, 0, 0.35);
+        z-index: 6;
+      }
+      .bcs-margin-card.resolved {
+        border-color: #cbd5e1;
+        border-left-color: #10b981;
+        background: #f8fafc;
+        opacity: 0.9;
+      }
+      .bcs-margin-card.resolved::before {
+        border-color: transparent #10b981 transparent transparent;
+      }
+      .bcs-margin-card.collapsed {
+        padding: 6px 9px;
+        cursor: pointer;
+      }
+      .bcs-margin-card textarea {
+        width: 100%;
+        margin: 6px 0;
+        padding: 6px 8px;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        background: #ffffff;
+        color: #0f172a;
+        font-family: inherit;
+        font-size: 12px;
+      }
+      .bcs-margin-reply {
+        margin-top: 6px;
+        padding: 5px 7px;
+        border-radius: 6px;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
       }
       .bcs-editor-wrap {
         width: 100%;
@@ -63,8 +162,10 @@
         line-height: 1.5;
       }
       .bcs-paper-sheet {
+        flex: 0 1 780px;
+        min-width: 0;
         width: 100%;
-        max-width: 816px;
+        max-width: 780px;
         min-height: 1056px;
         background: #ffffff !important;
         color: #1e293b !important;
@@ -107,31 +208,49 @@
       .bcs-paper-body th { background: #f1f5f9; font-weight: 700; color: #0b1120; }
       .bcs-commentable { position: relative; border-radius: 4px; transition: background 0.12s ease; }
       .bcs-commentable:hover { background: rgba(217, 119, 6, 0.08); cursor: pointer; }
-      .bcs-commentable.has-notes { background: rgba(245, 158, 11, 0.13); border-left: 3px solid #d97706; padding-left: 8px; }
+      .bcs-commentable.has-notes { background: rgba(245, 158, 11, 0.14); border-left: 3px solid #d97706; padding-left: 8px; }
+      .bcs-commentable.is-active { background: rgba(245, 158, 11, 0.24); outline: 1px solid rgba(217, 119, 6, 0.45); }
       .bcs-line-trigger {
-        display: none; position: absolute; right: -50px; top: 0;
+        display: none; position: absolute; right: -48px; top: 0;
         font-family: 'Plus Jakarta Sans', sans-serif; font-size: 11px; font-weight: 600;
         padding: 2px 7px; border-radius: 999px; border: 1px solid #d97706;
         background: #fffbeb; color: #b45309; cursor: pointer; white-space: nowrap;
       }
       .bcs-commentable:hover .bcs-line-trigger { display: inline-block; }
-      .bcs-inline-thread {
-        margin: 6px 0 12px 12px; padding: 10px 12px; border-radius: 8px;
-        border: 1px solid #f59e0b; border-left: 4px solid #d97706;
-        background: #fffbeb; color: #1e293b;
-        font-family: 'Plus Jakarta Sans', Helvetica, Arial, sans-serif; font-size: 12.5px; line-height: 1.45;
-      }
-      .bcs-inline-thread.resolved { border-color: #cbd5e1; border-left-color: #10b981; background: #f8fafc; opacity: 0.85; }
-      .bcs-inline-reply { margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: #ffffff; border: 1px solid #e2e8f0; }
-      .bcs-inline-thread textarea { width: 100%; margin: 6px 0; padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; background: #ffffff; color: #0f172a; font-family: inherit; font-size: 12.5px; }
       .bcs-stub-unfilled { display: inline-block; padding: 0 4px; border-radius: 4px; background: #fef3c7; border: 1px dashed #d97706; color: #92400e; font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 700; font-size: 12.5px; }
       .bcs-stub-filled { background: rgba(16, 185, 129, 0.14); border-bottom: 1.5px solid #059669; padding: 0 2px; border-radius: 2px; }
       .bcs-sidebar {
         border-left: 1px solid var(--border); background: var(--surface);
-        padding: 14px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px;
+        padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
       }
-      .bcs-card { border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
-      .bcs-card h3 { margin: 0 0 8px; font-size: 0.88rem; }
+      .bcs-card { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+      .bcs-card h3 { margin: 0 0 8px; font-size: 0.86rem; }
+      details.bcs-card > summary {
+        list-style: none;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-weight: 700;
+        font-size: 0.85rem;
+        user-select: none;
+      }
+      details.bcs-card > summary::-webkit-details-marker { display: none; }
+      details.bcs-card > summary::after {
+        content: '▸';
+        font-size: 0.82rem;
+        opacity: 0.7;
+        transition: transform 0.14s ease;
+      }
+      details.bcs-card[open] > summary::after {
+        transform: rotate(90deg);
+      }
+      details.bcs-card[open] > summary {
+        margin-bottom: 10px;
+        padding-bottom: 6px;
+        border-bottom: 1px solid var(--border);
+      }
       .bcs-note-item { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; font-size: 0.82rem; }
       .bcs-note-item.resolved { opacity: 0.6; }
       .bcs-excerpt { font-size: 0.75rem; font-style: italic; padding: 4px 6px; border-left: 2px solid #d97706; background: rgba(217, 119, 6, 0.08); margin-bottom: 5px; border-radius: 3px; }
@@ -194,6 +313,7 @@
             <button type="button" class="btn btn-sm hidden" data-bcs-send>Send Links</button>
             <button type="button" class="btn btn-sm hidden" data-bcs-remind>Send Reminder</button>
             <a class="btn btn-sm" data-bcs-pdf href="#" target="_blank" rel="noopener noreferrer">PDF ↗</a>
+            <button type="button" class="btn btn-sm" data-bcs-toggle-tools title="Collapse or expand right tools panel">Hide Tools</button>
             <button type="button" class="btn btn-sm btn-danger hidden" data-bcs-delete>Delete</button>
             ${embedded ? `<a class="btn btn-sm" href="/contracts/${encodeURIComponent(docKey)}" target="_blank" rel="noopener noreferrer">Full Screen ↗</a>` : ''}
           </div>
@@ -201,25 +321,29 @@
 
         <div class="banner hidden" data-bcs-banner style="margin:0;border-radius:0;"></div>
 
-        <div class="bcs-body">
+        <div class="bcs-body" data-bcs-body>
           <main class="bcs-canvas">
-            <article class="bcs-paper-sheet" data-bcs-paper>
-              <div class="bcs-paper-top-bar"></div>
-              <div class="bcs-paper-letterhead">
-                <div class="bcs-paper-brand">
-                  <img src="/favicon.svg" alt="" width="30" height="30" />
-                  <div>
-                    <div class="bcs-paper-brand-name">BRIVOSON LLC</div>
-                    <div class="bcs-paper-brand-sub">717 DOVER DR. · MIDLOTHIAN, TX 76065 · BRIVOSON.COM</div>
+            <div class="bcs-doc-stage" data-bcs-stage>
+              <article class="bcs-paper-sheet" data-bcs-paper>
+                <div class="bcs-paper-top-bar"></div>
+                <div class="bcs-paper-letterhead">
+                  <div class="bcs-paper-brand">
+                    <img src="/favicon.svg" alt="" width="30" height="30" />
+                    <div>
+                      <div class="bcs-paper-brand-name">BRIVOSON LLC</div>
+                      <div class="bcs-paper-brand-sub">717 DOVER DR. · MIDLOTHIAN, TX 76065 · BRIVOSON.COM</div>
+                    </div>
+                  </div>
+                  <div class="bcs-paper-meta">
+                    <div data-bcs-paper-key>${esc(docKey)}</div>
+                    <div data-bcs-paper-status style="color:#b45309;margin-top:2px;">DRAFT</div>
                   </div>
                 </div>
-                <div class="bcs-paper-meta">
-                  <div data-bcs-paper-key>${esc(docKey)}</div>
-                  <div data-bcs-paper-status style="color:#b45309;margin-top:2px;">DRAFT</div>
-                </div>
-              </div>
-              <div class="bcs-paper-body" data-bcs-paper-body><p class="muted">Loading contract…</p></div>
-            </article>
+                <div class="bcs-paper-body" data-bcs-paper-body><p class="muted">Loading contract…</p></div>
+              </article>
+
+              <aside class="bcs-margin-rail" data-bcs-margin-rail aria-label="Review margin notes"></aside>
+            </div>
 
             <section class="bcs-editor-wrap hidden" data-bcs-editor>
               <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
@@ -241,42 +365,42 @@
           </main>
 
           <aside class="bcs-sidebar">
-            <div class="bcs-card">
-              <h3>Signing Readiness</h3>
+            <details class="bcs-card" open>
+              <summary>Signing Readiness</summary>
               <div data-bcs-gate style="font-size:0.82rem;">Checking…</div>
-            </div>
+            </details>
 
-            <div class="bcs-card hidden" data-bcs-stubs-card>
-              <h3>Fill Required Details</h3>
+            <details class="bcs-card hidden" data-bcs-stubs-card open>
+              <summary>Fill Required Details (<span data-bcs-stubs-count>0</span>)</summary>
               <p class="muted" style="margin:0 0 8px;font-size:0.76rem;">Complete all bracketed items below. Preview updates live as you type.</p>
               <form data-bcs-stubs-form>
                 <div data-bcs-stubs-wrap></div>
                 <button type="submit" class="btn btn-sm btn-primary" data-bcs-save-stubs style="width:100%;margin-top:6px;">Save Details</button>
               </form>
-            </div>
+            </details>
 
-            <div class="bcs-card">
-              <h3>Line Notes (<span data-bcs-open-count>0</span> open)</h3>
-              <p class="muted" style="margin:0 0 8px;font-size:0.76rem;">Click any line on the contract to add or reply right next to that line.</p>
+            <details class="bcs-card" data-bcs-notes-summary>
+              <summary>Review Notes (<span data-bcs-open-count>0</span> open)</summary>
+              <p class="muted" style="margin:0 0 8px;font-size:0.76rem;">Notes appear in the right margin next to each line. Click any note below to jump to it.</p>
               <div data-bcs-notes-list></div>
-            </div>
+            </details>
 
-            <div class="bcs-card hidden" data-bcs-signers-card>
-              <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-                <h3 style="margin:0;">Signers</h3>
-                <button type="button" class="btn btn-sm hidden" data-bcs-add-signer>+ Add</button>
+            <details class="bcs-card hidden" data-bcs-signers-card>
+              <summary>Signers (<span data-bcs-signers-count>0</span>)</summary>
+              <div style="display:flex;justify-content:flex-end;margin-bottom:6px;">
+                <button type="button" class="btn btn-sm hidden" data-bcs-add-signer>+ Add Signer</button>
               </div>
               <div data-bcs-signers-wrap></div>
               <button type="button" class="btn btn-sm hidden" data-bcs-save-signers style="width:100%;">Save Signers</button>
-            </div>
+            </details>
 
-            <div class="bcs-card">
-              <h3>Attached Invoices</h3>
+            <details class="bcs-card">
+              <summary>Attached Invoices (<span data-bcs-invoices-count>0</span>)</summary>
               <div data-bcs-invoices-list></div>
-            </div>
+            </details>
 
-            <div class="bcs-card hidden" data-bcs-billing-card>
-              <h3>Contract Invoicing (Stripe)</h3>
+            <details class="bcs-card hidden" data-bcs-billing-card>
+              <summary>Contract Invoicing (Stripe)</summary>
               <form data-bcs-billing-form>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
                   <div class="bcs-field"><label>Total Build ($)</label><input type="number" step="0.01" min="0" data-bcs-bill-total /></div>
@@ -297,12 +421,12 @@
                 <div class="bcs-mono" data-bcs-sub-url style="word-break:break-all;margin:4px 0 6px;"></div>
                 <a class="btn btn-sm btn-primary" data-bcs-sub-open href="#" target="_blank" rel="noopener noreferrer">Open Checkout ↗</a>
               </div>
-            </div>
+            </details>
 
-            <div class="bcs-card hidden" data-bcs-revisions-card>
-              <h3>Revisions</h3>
+            <details class="bcs-card hidden" data-bcs-revisions-card>
+              <summary>Revisions (<span data-bcs-revisions-count>0</span>)</summary>
               <div data-bcs-revisions-list style="font-size:0.78rem;"></div>
-            </div>
+            </details>
           </aside>
         </div>
       </div>
@@ -325,6 +449,9 @@
     let draftSigners = [];
     let activeComposerIndex = null;
     let activeComposerExcerpt = '';
+    let activeLineIndex = null;
+    const collapsedNotes = new Set();
+    let initializedCollapsed = false;
 
     function applyStubsToHtml(html) {
       let out = html;
@@ -359,59 +486,138 @@
       return { roots, bySection };
     }
 
-    function buildInlineThreadEl(idx, threads, showComposer) {
-      const wrap = document.createElement('div');
-      wrap.className = 'bcs-inline-wrap';
-      for (const t of threads) {
-        const box = document.createElement('div');
-        box.className = `bcs-inline-thread ${t.status === 'resolved' ? 'resolved' : ''}`;
-        box.id = `bcs-note-${t.id}`;
-        const dt = t.created_at ? new Date(t.created_at + 'Z').toLocaleDateString('en-US') : '';
-        const resBtn = state.is_admin
-          ? `<button type="button" class="btn btn-sm" style="font-size:11px;padding:2px 8px;" data-bcs-resolve="${t.id}" data-next-status="${
-              t.status === 'resolved' ? 'open' : 'resolved'
-            }">${t.status === 'resolved' ? 'Reopen' : 'Resolve'}</button>`
-          : '';
-        const repliesHtml = (t.replies || [])
-          .map((rep) => {
-            const rdt = rep.created_at ? new Date(rep.created_at + 'Z').toLocaleDateString('en-US') : '';
-            return `<div class="bcs-inline-reply"><div>${esc(rep.body)}</div><div style="font-size:11px;color:#64748b;margin-top:2px;"><strong>${esc(rep.author_name)}</strong> (${esc(rep.author_role)}) · ${esc(rdt)}</div></div>`;
-          })
-          .join('');
-        box.innerHTML = `
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
-            <span style="font-size:11px;color:#64748b;"><strong>${esc(t.author_name)}</strong> (${esc(t.author_role)}) · ${esc(dt)} ${t.status === 'resolved' ? '· ✓ Resolved' : '· Open'}</span>
-            ${resBtn}
-          </div>
-          <div style="font-weight:500;">${esc(t.body)}</div>
-          ${repliesHtml}
-          ${
-            t.status === 'open'
-              ? `<form data-bcs-reply-form="${t.id}" style="margin-top:8px;">
-                  <textarea rows="2" placeholder="Write a reply to this note…" required></textarea>
-                  <div style="display:flex;justify-content:flex-end;"><button type="submit" class="btn btn-sm btn-primary" style="font-size:11px;padding:3px 10px;">Reply</button></div>
-                </form>`
-              : ''
+    function positionMarginCards() {
+      const stage = q('[data-bcs-stage]');
+      const rail = q('[data-bcs-margin-rail]');
+      const paper = q('[data-bcs-paper]');
+      if (!stage || !rail || !paper || editMode) return;
+      const cards = Array.from(rail.querySelectorAll('.bcs-margin-card'));
+      if (!cards.length) {
+        rail.style.minHeight = '120px';
+        return;
+      }
+      const stageRect = stage.getBoundingClientRect();
+      const positioned = cards.map((card) => {
+        const lineIdx = Number(card.dataset.lineIdx || 0);
+        const anchor = q(`[data-bcs-paper-body] [data-bcs-line="${lineIdx}"]`);
+        const anchorTop = anchor
+          ? Math.max(0, Math.round(anchor.getBoundingClientRect().top - stageRect.top))
+          : 0;
+        return { card, anchorTop };
+      });
+      positioned.sort((a, b) => a.anchorTop - b.anchorTop);
+
+      let cursorY = 0;
+      for (const item of positioned) {
+        const top = Math.max(item.anchorTop, cursorY);
+        item.card.style.top = `${top}px`;
+        cursorY = top + item.card.offsetHeight + 10;
+      }
+      rail.style.minHeight = `${Math.max(paper.offsetHeight, cursorY + 20)}px`;
+    }
+
+    function renderMarginRail() {
+      const rail = q('[data-bcs-margin-rail]');
+      if (!rail) return;
+      const { roots, bySection } = groupThreads();
+      if (!initializedCollapsed && roots.length) {
+        roots.forEach((r) => {
+          if (r.status === 'resolved') collapsedNotes.add(r.id);
+        });
+        initializedCollapsed = true;
+      }
+
+      rail.innerHTML = '';
+      const hasAny = roots.length > 0 || activeComposerIndex !== null;
+      rail.classList.toggle('bcs-margin-empty', !hasAny);
+      if (!hasAny) {
+        rail.innerHTML =
+          '<div class="bcs-margin-hint"><strong>Review Margin</strong><br/>Click any line on the contract to add a note right beside it — just like Microsoft Word Review.</div>';
+        rail.style.minHeight = '120px';
+        return;
+      }
+
+      const sectionKeys = Array.from(
+        new Set([...bySection.keys(), ...(activeComposerIndex !== null ? [activeComposerIndex] : [])])
+      ).sort((a, b) => a - b);
+
+      for (const idx of sectionKeys) {
+        const threads = bySection.get(idx) || [];
+        for (const t of threads) {
+          const isCollapsed = collapsedNotes.has(t.id);
+          const card = document.createElement('div');
+          card.className = `bcs-margin-card ${t.status === 'resolved' ? 'resolved' : ''} ${isCollapsed ? 'collapsed' : ''} ${
+            activeLineIndex === idx ? 'is-active' : ''
+          }`;
+          card.id = `bcs-note-${t.id}`;
+          card.dataset.lineIdx = String(idx);
+          card.dataset.noteId = String(t.id);
+          const dt = t.created_at ? new Date(t.created_at + 'Z').toLocaleDateString('en-US') : '';
+          const replyCount = (t.replies || []).length;
+
+          if (isCollapsed) {
+            card.innerHTML = `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                <span style="font-size:11px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                  ${t.status === 'resolved' ? '✓' : '💬'} ${esc(t.author_name)}: ${esc(t.body.slice(0, 38))}
+                </span>
+                <button type="button" class="btn btn-sm" style="font-size:10px;padding:1px 6px;" data-bcs-toggle-note="${t.id}">Expand</button>
+              </div>
+            `;
+          } else {
+            const resBtn = state.is_admin
+              ? `<button type="button" class="btn btn-sm" style="font-size:10.5px;padding:2px 7px;" data-bcs-resolve="${t.id}" data-next-status="${
+                  t.status === 'resolved' ? 'open' : 'resolved'
+                }">${t.status === 'resolved' ? 'Reopen' : 'Resolve'}</button>`
+              : '';
+            const repliesHtml = (t.replies || [])
+              .map((rep) => {
+                const rdt = rep.created_at ? new Date(rep.created_at + 'Z').toLocaleDateString('en-US') : '';
+                return `<div class="bcs-margin-reply"><div>${esc(rep.body)}</div><div style="font-size:10.5px;color:#64748b;margin-top:2px;"><strong>${esc(rep.author_name)}</strong> (${esc(rep.author_role)}) · ${esc(rdt)}</div></div>`;
+              })
+              .join('');
+            card.innerHTML = `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:4px;">
+                <span style="font-size:10.5px;color:#64748b;"><strong>${esc(t.author_name)}</strong> · ${esc(dt)}${replyCount ? ` · ${replyCount}r` : ''}</span>
+                <div style="display:flex;gap:4px;">
+                  ${resBtn}
+                  <button type="button" class="btn btn-sm" style="font-size:10.5px;padding:1px 6px;" data-bcs-toggle-note="${t.id}" title="Collapse note">−</button>
+                </div>
+              </div>
+              <div style="font-weight:500;">${esc(t.body)}</div>
+              ${repliesHtml}
+              ${
+                t.status === 'open'
+                  ? `<form data-bcs-reply-form="${t.id}" style="margin-top:6px;">
+                      <textarea rows="2" placeholder="Reply…" required></textarea>
+                      <div style="display:flex;justify-content:flex-end;"><button type="submit" class="btn btn-sm btn-primary" style="font-size:10.5px;padding:2px 9px;">Reply</button></div>
+                    </form>`
+                  : ''
+              }
+            `;
           }
-        `;
-        wrap.appendChild(box);
+          rail.appendChild(card);
+        }
+
+        if (activeComposerIndex === idx) {
+          const comp = document.createElement('div');
+          comp.className = 'bcs-margin-card is-active';
+          comp.dataset.lineIdx = String(idx);
+          comp.innerHTML = `
+            <div style="font-weight:700;font-size:11.5px;margin-bottom:4px;color:#b45309;">New Review Note</div>
+            <form data-bcs-new-note="${idx}">
+              <textarea rows="3" placeholder="Add a comment or requested change for this line…" required></textarea>
+              <div style="display:flex;justify-content:flex-end;gap:6px;">
+                <button type="button" class="btn btn-sm" data-bcs-cancel-inline style="font-size:10.5px;padding:2px 8px;">Cancel</button>
+                <button type="submit" class="btn btn-sm btn-primary" style="font-size:10.5px;padding:2px 9px;">Post</button>
+              </div>
+            </form>
+          `;
+          rail.appendChild(comp);
+        }
       }
-      if (showComposer) {
-        const comp = document.createElement('div');
-        comp.className = 'bcs-inline-thread';
-        comp.innerHTML = `
-          <div style="font-weight:700;font-size:12px;margin-bottom:4px;color:#b45309;">Add Note on This Line</div>
-          <form data-bcs-new-note="${idx}">
-            <textarea rows="2" placeholder="Explain what you'd like changed or clarified on this line…" required></textarea>
-            <div style="display:flex;justify-content:flex-end;gap:6px;">
-              <button type="button" class="btn btn-sm" data-bcs-cancel-inline style="font-size:11px;padding:3px 10px;">Cancel</button>
-              <button type="submit" class="btn btn-sm btn-primary" style="font-size:11px;padding:3px 10px;">Post Note</button>
-            </div>
-          </form>
-        `;
-        wrap.appendChild(comp);
-      }
-      return wrap;
+
+      requestAnimationFrame(positionMarginCards);
     }
 
     function renderPaper() {
@@ -429,37 +635,33 @@
         const text = (el.textContent || '').trim();
         if (!text) return;
         const threads = bySection.get(idx) || [];
+        el.dataset.bcsLine = String(idx);
         el.classList.add('bcs-commentable');
         if (threads.some((t) => t.status === 'open')) el.classList.add('has-notes');
+        if (activeLineIndex === idx) el.classList.add('is-active');
 
         const trig = document.createElement('button');
         trig.type = 'button';
         trig.className = 'bcs-line-trigger';
         trig.textContent = '+ Note';
         const openAt = (ev) => {
-          if (ev.target.closest('.bcs-inline-wrap')) return;
           ev.stopPropagation();
+          activeLineIndex = idx;
           activeComposerIndex = idx;
           activeComposerExcerpt = text.replace(/\+ Note$/, '').trim().slice(0, 180);
           renderPaper();
-          const ta = bodyEl.querySelector(`[data-bcs-new-note="${idx}"] textarea`);
-          if (ta) ta.focus();
+          const ta = q(`[data-bcs-margin-rail] [data-bcs-new-note="${idx}"] textarea`);
+          if (ta) {
+            ta.focus();
+            ta.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
         };
         trig.addEventListener('click', openAt);
         el.appendChild(trig);
         el.addEventListener('click', openAt);
-
-        const showComp = activeComposerIndex === idx;
-        if (threads.length > 0 || showComp) {
-          const inlineEl = buildInlineThreadEl(idx, threads, showComp);
-          if (el.tagName === 'TR') {
-            const tbl = el.closest('table');
-            if (tbl && tbl.parentNode) tbl.parentNode.insertBefore(inlineEl, tbl.nextSibling);
-          } else if (el.parentNode) {
-            el.parentNode.insertBefore(inlineEl, el.nextSibling);
-          }
-        }
       });
+
+      renderMarginRail();
     }
 
     function renderGate() {
@@ -482,6 +684,9 @@
         return;
       }
       card.classList.remove('hidden');
+      const unfilled = stubs.filter((t) => !String(liveStubValues[t] || '').trim()).length;
+      const cntEl = q('[data-bcs-stubs-count]');
+      if (cntEl) cntEl.textContent = unfilled ? `${unfilled} left` : '✓ done';
       const disabled = state.document.status === 'completed' || state.document.status === 'voided';
       q('[data-bcs-stubs-wrap]').innerHTML = stubs
         .map((t, i) => {
@@ -499,6 +704,8 @@
         return;
       }
       card.classList.remove('hidden');
+      const cntEl = q('[data-bcs-signers-count]');
+      if (cntEl) cntEl.textContent = String(draftSigners.length);
       const isDraft = state.document.status === 'draft';
       q('[data-bcs-add-signer]').classList.toggle('hidden', !isDraft);
       q('[data-bcs-save-signers]').classList.toggle('hidden', !isDraft);
@@ -538,6 +745,8 @@
 
     function renderInvoicesAndRevisions() {
       const invs = state.invoices || [];
+      const invCnt = q('[data-bcs-invoices-count]');
+      if (invCnt) invCnt.textContent = String(invs.length);
       q('[data-bcs-invoices-list]').innerHTML = invs.length
         ? invs
             .map(
@@ -555,6 +764,8 @@
 
       const revCard = q('[data-bcs-revisions-card]');
       const revs = state.revisions || [];
+      const revCnt = q('[data-bcs-revisions-count]');
+      if (revCnt) revCnt.textContent = String(revs.length);
       if (!state.is_admin || !revs.length) {
         revCard.classList.add('hidden');
         return;
@@ -609,7 +820,7 @@
         q('[data-bcs-bill-auto]').checked = Boolean(doc.billing_auto_invoice);
       }
 
-      q('[data-bcs-paper]').classList.toggle('hidden', editMode);
+      q('[data-bcs-stage]').classList.toggle('hidden', editMode);
       q('[data-bcs-editor]').classList.toggle('hidden', !editMode);
 
       renderStubs();
@@ -786,30 +997,70 @@
       }
     });
 
-    const paperBody = q('[data-bcs-paper-body]');
-    paperBody.addEventListener('click', async (e) => {
+    const toggleToolsBtn = q('[data-bcs-toggle-tools]');
+    toggleToolsBtn?.addEventListener('click', () => {
+      const bodyWrap = q('[data-bcs-body]');
+      const hidden = bodyWrap.classList.toggle('bcs-tools-hidden');
+      toggleToolsBtn.textContent = hidden ? 'Show Tools' : 'Hide Tools';
+      requestAnimationFrame(positionMarginCards);
+    });
+    window.addEventListener('resize', () => requestAnimationFrame(positionMarginCards));
+
+    const marginRail = q('[data-bcs-margin-rail]');
+    marginRail.addEventListener('click', async (e) => {
       if (e.target.closest('[data-bcs-cancel-inline]')) {
         e.stopPropagation();
         activeComposerIndex = null;
         renderPaper();
         return;
       }
+      const toggleBtn = e.target.closest('[data-bcs-toggle-note]');
+      if (toggleBtn) {
+        e.stopPropagation();
+        const id = Number(toggleBtn.dataset.bcsToggleNote);
+        if (collapsedNotes.has(id)) collapsedNotes.delete(id);
+        else collapsedNotes.add(id);
+        renderMarginRail();
+        return;
+      }
       const resBtn = e.target.closest('[data-bcs-resolve]');
       if (resBtn) {
         e.stopPropagation();
+        const id = Number(resBtn.dataset.bcsResolve);
+        const nextSt = resBtn.dataset.nextStatus;
         try {
-          await api(`/api/contracts/${encodeURIComponent(docKey)}/comments/${resBtn.dataset.bcsResolve}`, {
+          await api(`/api/contracts/${encodeURIComponent(docKey)}/comments/${id}`, {
             method: 'PATCH',
-            body: JSON.stringify({ status: resBtn.dataset.nextStatus }),
+            body: JSON.stringify({ status: nextSt }),
           });
+          if (nextSt === 'resolved') collapsedNotes.add(id);
+          else collapsedNotes.delete(id);
           await load();
         } catch (err) {
           showBanner(err.message, true);
         }
+        return;
+      }
+      const card = e.target.closest('.bcs-margin-card[data-line-idx]');
+      if (card && !e.target.closest('form, button, textarea')) {
+        const lineIdx = Number(card.dataset.lineIdx);
+        const noteId = Number(card.dataset.noteId || 0);
+        if (noteId && collapsedNotes.has(noteId)) {
+          collapsedNotes.delete(noteId);
+          renderMarginRail();
+        }
+        activeLineIndex = lineIdx;
+        containerEl.querySelectorAll('.bcs-commentable.is-active, .bcs-margin-card.is-active').forEach((n) => n.classList.remove('is-active'));
+        card.classList.add('is-active');
+        const anchor = q(`[data-bcs-paper-body] [data-bcs-line="${lineIdx}"]`);
+        if (anchor) {
+          anchor.classList.add('is-active');
+          anchor.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
       }
     });
 
-    paperBody.addEventListener('submit', async (e) => {
+    marginRail.addEventListener('submit', async (e) => {
       const newForm = e.target.closest('[data-bcs-new-note]');
       if (newForm) {
         e.preventDefault();
@@ -822,7 +1073,7 @@
             body: JSON.stringify({ section_index: Number(newForm.dataset.bcsNewNote), line_excerpt: activeComposerExcerpt, body }),
           });
           activeComposerIndex = null;
-          showBanner('Added note next to line.');
+          showBanner('Added review note in margin.');
           await load();
         } catch (err) {
           showBanner(err.message, true);
@@ -851,12 +1102,25 @@
     q('[data-bcs-notes-list]').addEventListener('click', (e) => {
       const item = e.target.closest('[data-bcs-jump]');
       if (!item) return;
+      const noteId = Number(item.dataset.bcsJump);
+      if (collapsedNotes.has(noteId)) collapsedNotes.delete(noteId);
       if (editMode) {
         editMode = false;
         syncUi();
+      } else {
+        renderMarginRail();
       }
-      const target = document.getElementById(`bcs-note-${item.dataset.bcsJump}`);
-      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      requestAnimationFrame(() => {
+        const target = document.getElementById(`bcs-note-${noteId}`);
+        if (target) {
+          activeLineIndex = Number(target.dataset.lineIdx || 0);
+          containerEl.querySelectorAll('.bcs-commentable.is-active, .bcs-margin-card.is-active').forEach((n) => n.classList.remove('is-active'));
+          target.classList.add('is-active');
+          const anchor = q(`[data-bcs-paper-body] [data-bcs-line="${activeLineIndex}"]`);
+          if (anchor) anchor.classList.add('is-active');
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      });
     });
 
     q('[data-bcs-revisions-list]').addEventListener('click', async (e) => {

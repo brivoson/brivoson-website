@@ -605,12 +605,13 @@ async function loadWorkRequests() {
                       : c.status === 'pending'
                         ? `Contract Awaiting Signature: ${c.doc_key}`
                         : `Contract Draft: ${c.doc_key}`;
+                  const studioUrl = `/contracts/${encodeURIComponent(c.doc_key)}`;
                   const pdfUrl = `/api/portal/projects/${encodeURIComponent(currentProject.slug)}/contracts/${c.id}/pdf`;
                   const visBtn = isAdminLive
                     ? `<button type="button" class="btn btn-sm" data-toggle-contract-vis="${c.id}" data-next-vis="${c.client_visible ? '0' : '1'}">${
                         c.client_visible ? 'Visible to Client (Click to Hide)' : 'Hidden from Client (Click to Show)'
                       }</button>
-                      <a href="/portal/admin/documents/${encodeURIComponent(c.doc_key)}" class="btn btn-sm">Edit Contract →</a>`
+                      <a href="/portal/admin/documents/${encodeURIComponent(c.doc_key)}" class="btn btn-sm">Signers &amp; Send →</a>`
                     : '';
                   const hiddenPill = isAdminLive && !c.client_visible ? '<span class="badge">Hidden</span>' : '';
                   return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;border:1px solid var(--border,rgba(148,163,184,0.28));background:rgba(148,163,184,0.06);">
@@ -620,7 +621,8 @@ async function loadWorkRequests() {
                       <span style="font-size:0.88rem;font-weight:600;">${esc(c.title)}</span>
                     </div>
                     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                      <a href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">View Contract (PDF) ↗</a>
+                      <a href="${esc(studioUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">Open Contract ↗</a>
+                      <a href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">PDF ↗</a>
                       ${visBtn}
                     </div>
                   </div>`;

@@ -75,7 +75,7 @@
           Wiki
         </button>
         <button type="button" class="portal-tab" data-tab="billing" role="tab" aria-selected="false">
-          Billing &amp; Stripe <span class="tab-pill">Preview</span>
+          Billing &amp; Stripe
         </button>
         <button type="button" class="portal-tab" data-tab="tickets" role="tab" aria-selected="false">
           Work Requests
@@ -260,21 +260,23 @@
         </div>
       </section>
 
-      <!-- TAB 3: BILLING & STRIPE (STUBBED) -->
+      <!-- TAB 3: BILLING & STRIPE -->
       <section id="tab-billing" class="portal-panel hidden">
         <div class="card">
           <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;">
             <div>
               <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
                 <h2 style="margin:0;">Billing &amp; Stripe Customer Portal</h2>
-                <span class="badge badge-pending">Coming Soon</span>
+                <span id="billing-status-badge" class="badge badge-live">Stripe Live</span>
               </div>
               <p class="muted" style="margin:0;max-width:640px;">
-                Soon you will be able to manage your subscription, update payment methods, pay project invoices, and download PDF receipts directly through Stripe.
+                View and pay project invoices, download PDF receipts, and manage saved payment methods securely through Stripe.
               </p>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button type="button" id="stub-stripe-btn" class="btn btn-primary">Open Stripe Billing Portal</button>
+              <button type="button" id="admin-connect-stripe-btn" class="btn hidden" data-admin-only="1">Link Stripe Customer</button>
+              <button type="button" id="admin-create-invoice-btn" class="btn hidden" data-admin-only="1">+ Create Invoice</button>
+              <button type="button" id="stub-stripe-btn" class="btn btn-primary">Open Stripe Billing Portal ↗</button>
             </div>
           </div>
 
@@ -284,17 +286,41 @@
             <div class="stub-tile">
               <div class="kpi-label">Current Plan</div>
               <strong id="billing-plan-name" style="font-size:1.05rem;">Managed Website &amp; Support</strong>
-              <span class="muted" style="font-size:0.84rem;">Hosting, SSL, uptime monitoring &amp; updates</span>
+              <span id="billing-customer-meta" class="muted" style="font-size:0.84rem;">Hosting, SSL, uptime monitoring &amp; updates</span>
             </div>
             <div class="stub-tile">
               <div class="kpi-label">Payment Method</div>
-              <strong style="font-size:1.05rem;">Not connected yet</strong>
+              <strong id="billing-pm-value" style="font-size:1.05rem;">Loading…</strong>
               <span class="muted" style="font-size:0.84rem;">Card &amp; ACH via Stripe Checkout / Portal</span>
             </div>
             <div class="stub-tile">
-              <div class="kpi-label">Invoices &amp; Receipts</div>
-              <strong style="font-size:1.05rem;">0 invoices</strong>
-              <span class="muted" style="font-size:0.84rem;">Automatic invoice history &amp; downloads</span>
+              <div class="kpi-label">Invoices &amp; Open Balance</div>
+              <strong id="billing-invoices-summary" style="font-size:1.05rem;">Loading…</strong>
+              <span id="billing-invoices-meta" class="muted" style="font-size:0.84rem;">Automatic invoice history &amp; downloads</span>
+            </div>
+          </div>
+
+          <div style="margin-top:20px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+              <h3 style="margin:0;font-size:0.95rem;">Invoices &amp; Receipts</h3>
+              <button type="button" id="billing-refresh-btn" class="btn btn-sm">Refresh</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table" id="billing-invoices-table">
+                <thead>
+                  <tr>
+                    <th>Invoice</th>
+                    <th>Description</th>
+                    <th>Date</th>
+                    <th>Status</th>
+                    <th>Amount</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr><td colspan="6" class="muted">Loading invoices…</td></tr>
+                </tbody>
+              </table>
             </div>
           </div>
         </div>

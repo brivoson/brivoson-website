@@ -302,9 +302,27 @@
         align-items: center;
         justify-content: space-between;
         gap: 8px;
-        font-weight: 700;
-        font-size: 0.85rem;
+        font-weight: 600;
+        font-size: 0.84rem;
         user-select: none;
+      }
+      .bcs-sum-title {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+      }
+      .bcs-sum-pill {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 20px;
+        padding: 1px 7px;
+        border-radius: 999px;
+        font-size: 0.72rem;
+        font-weight: 700;
+        background: rgba(148, 163, 184, 0.16);
+        color: var(--muted, #94a3b8);
       }
       details.bcs-card > summary::-webkit-details-marker { display: none; }
       details.bcs-card > summary::after {
@@ -444,18 +462,13 @@
 
           <aside class="bcs-sidebar">
             <details class="bcs-card" open>
-              <summary>Signing Readiness</summary>
+              <summary><span class="bcs-sum-title">Signing Readiness</span></summary>
               <div data-bcs-gate style="font-size:0.82rem;">Checking…</div>
-            </details>
-
-            <details class="bcs-card" data-bcs-notes-summary>
-              <summary>Review Notes (<span data-bcs-open-count>0</span> open)</summary>
-              <p class="muted" style="margin:0 0 8px;font-size:0.76rem;">Notes appear in the right margin next to each line. Click any note below to jump to it.</p>
-              <div data-bcs-notes-list></div>
+              <div data-bcs-notes-list style="margin-top:8px;"></div>
             </details>
 
             <details class="bcs-card hidden" data-bcs-signers-card>
-              <summary>Signers (<span data-bcs-signers-count>0</span>)</summary>
+              <summary><span class="bcs-sum-title">Signers <span class="bcs-sum-pill" data-bcs-signers-count>0</span></span></summary>
               <div style="display:flex;justify-content:flex-end;margin-bottom:6px;">
                 <button type="button" class="btn btn-sm hidden" data-bcs-add-signer>+ Add Signer</button>
               </div>
@@ -464,12 +477,12 @@
             </details>
 
             <details class="bcs-card" data-bcs-invoices-card>
-              <summary>Attached Invoices (<span data-bcs-invoices-count>0</span>)</summary>
+              <summary><span class="bcs-sum-title">Attached Invoices <span class="bcs-sum-pill" data-bcs-invoices-count>0</span></span></summary>
               <div data-bcs-invoices-list></div>
             </details>
 
             <details class="bcs-card hidden" data-bcs-billing-card>
-              <summary>Contract Invoicing (Stripe)</summary>
+              <summary><span class="bcs-sum-title">Contract Invoicing (Stripe)</span></summary>
               <form data-bcs-billing-form>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
                   <div class="bcs-field"><label>Total Build ($)</label><input type="number" step="0.01" min="0" data-bcs-bill-total /></div>
@@ -493,7 +506,7 @@
             </details>
 
             <details class="bcs-card hidden" data-bcs-revisions-card>
-              <summary>Revisions (<span data-bcs-revisions-count>0</span>)</summary>
+              <summary><span class="bcs-sum-title">Revisions <span class="bcs-sum-pill" data-bcs-revisions-count>0</span></span></summary>
               <div data-bcs-revisions-list style="font-size:0.78rem;"></div>
             </details>
           </aside>
@@ -957,22 +970,23 @@
 
     function renderNotesList() {
       const { roots } = groupThreads();
-      q('[data-bcs-open-count]').textContent = String(roots.filter((r) => r.status === 'open').length);
+      const openRoots = roots.filter((r) => r.status === 'open');
       const listEl = q('[data-bcs-notes-list]');
-      if (!roots.length) {
-        listEl.innerHTML = '<p class="muted" style="margin:0;font-size:0.8rem;">No line notes yet.</p>';
+      if (!openRoots.length) {
+        listEl.innerHTML = '';
         return;
       }
-      listEl.innerHTML = roots
-        .map((c) => {
-          const reps = (state.comments || []).filter((x) => x.parent_id === c.id).length;
-          return `<div class="bcs-note-item ${c.status === 'resolved' ? 'resolved' : ''}" data-bcs-jump="${c.id}" style="cursor:pointer;">
-            ${c.line_excerpt ? `<div class="bcs-excerpt">"${esc(c.line_excerpt.slice(0, 85))}"</div>` : ''}
-            <div style="margin-bottom:3px;">${esc(c.body)}</div>
-            <div class="muted" style="font-size:0.72rem;">${esc(c.author_name)} · ${c.status === 'resolved' ? '✓ Resolved' : 'Open'}${reps ? ` · ${reps} repl${reps === 1 ? 'y' : 'ies'}` : ''} · <strong>Jump ↓</strong></div>
-          </div>`;
-        })
-        .join('');
+      listEl.innerHTML =
+        '<div class="muted" style="font-size:0.72rem;font-weight:600;margin-bottom:5px;text-transform:uppercase;letter-spacing:0.04em;">Open Review Notes</div>' +
+        openRoots
+          .map((c) => {
+            const reps = (state.comments || []).filter((x) => x.parent_id === c.id).length;
+            return `<div class="bcs-note-item" data-bcs-jump="${c.id}" style="cursor:pointer;padding:6px 8px;margin-bottom:6px;">
+              <div style="font-size:0.78rem;margin-bottom:2px;">${esc(c.body.slice(0, 90))}${c.body.length > 90 ? '…' : ''}</div>
+              <div class="muted" style="font-size:0.7rem;">${esc(c.author_name)}${reps ? ` · ${reps} repl${reps === 1 ? 'y' : 'ies'}` : ''} · <strong>Jump →</strong></div>
+            </div>`;
+          })
+          .join('');
     }
 
     function renderInvoicesAndRevisions() {

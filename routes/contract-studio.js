@@ -168,7 +168,7 @@ function createContractStudioRouter() {
     if (!access.allowed) return res.status(403).json({ error: 'you do not have access to this contract' });
 
     const signers = db
-      .prepare('SELECT id, signer_key, name, email, role_label, sign_order, status, signed_at, signed_name, signature_type, signature_png_name, field_values_json FROM document_signers WHERE document_id = ? ORDER BY sign_order ASC, id ASC')
+      .prepare('SELECT id, signer_key, name, email, role_label, sign_order, status, signed_at, signed_name, signed_ip, signature_type, signature_png_name, signature_sha256, field_values_json FROM document_signers WHERE document_id = ? ORDER BY sign_order ASC, id ASC')
       .all(doc.id)
       .map((s) => {
         let fieldValues = {};
@@ -177,6 +177,9 @@ function createContractStudioRouter() {
         } catch {}
         return { ...s, field_values: fieldValues };
       });
+    const events = db
+      .prepare('SELECT id, event_type, actor, ip, created_at FROM document_events WHERE document_id = ? ORDER BY id ASC')
+      .all(doc.id);
     const comments = db
       .prepare('SELECT * FROM document_line_comments WHERE document_id = ? ORDER BY id ASC')
       .all(doc.id);
@@ -204,12 +207,16 @@ function createContractStudioRouter() {
         billing_auto_invoice: Boolean(doc.billing_auto_invoice),
         stub_values: stubValues,
         stubs,
+        content_sha256: doc.content_sha256 || '',
+        final_pdf_sha256: doc.final_pdf_sha256 || '',
+        sent_at: doc.sent_at || null,
         created_at: doc.created_at,
         updated_at: doc.updated_at,
         completed_at: doc.completed_at,
       },
       signing_blockers: signingBlockers,
       signers,
+      events,
       comments,
       invoices,
       revisions,

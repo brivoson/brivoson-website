@@ -16,6 +16,7 @@ const {
   sanitizePdfFilename,
   parseStubValues,
   extractBracketStubs,
+  applyStubValues,
   getContractSigningBlockers,
 } = require('../lib/documents');
 const {
@@ -218,7 +219,9 @@ function createContractStudioRouter() {
     });
   });
 
-  // PATCH /api/contracts/:key/stubs — BOTH customers & admins can fill bracketed placeholders
+  // PATCH /api/contracts/:key/stubs — BOTH customers & admins can fill bracketed placeholders.
+  // If the contract is pending signature, requires confirm_reset=true and resets the contract to draft
+  // (clearing any existing signatures/tokens) so all parties re-sign the exact same text.
   router.patch('/:key/stubs', requireAuth, (req, res) => {
     const doc = findDocumentByIdOrKey(req.params.key);
     if (!doc) return res.status(404).json({ error: 'contract not found' });
@@ -235,17 +238,73 @@ function createContractStudioRouter() {
     }
 
     const allowedStubs = new Set(extractBracketStubs(doc.content_md || ''));
-    const merged = { ...parseStubValues(doc.stub_values_json) };
+    const prev = parseStubValues(doc.stub_values_json);
+    const merged = { ...prev };
+    let changed = false;
     for (const [k, v] of Object.entries(incoming)) {
       if (!allowedStubs.has(k)) continue;
-      merged[k] = String(v ?? '').trim().slice(0, 400);
+      const cleanVal = String(v ?? '').trim().slice(0, 400);
+      if (merged[k] !== cleanVal) changed = true;
+      merged[k] = cleanVal;
+    }
+
+    const isPending = doc.status === 'pending';
+    if (isPending && changed && !req.body?.confirm_reset) {
+      return res.status(409).json({
+        error: 'This contract is pending signature. Saving changes to required details will void existing signatures and reset the contract to a Draft so all parties can re-sign.',
+        requires_reset_confirm: true,
+      });
     }
 
     const nextJson = JSON.stringify(merged);
-    db.prepare("UPDATE documents SET stub_values_json = ?, updated_at = datetime('now') WHERE id = ?").run(nextJson, doc.id);
-    const updatedDoc = { ...doc, stub_values_json: nextJson };
+    let wasReset = false;
+
+    db.transaction(() => {
+      if (isPending && changed) {
+        wasReset = true;
+        db.prepare(
+          `UPDATE documents
+           SET stub_values_json = ?, status = 'draft', sent_at = NULL, voided_at = NULL,
+               content_sha256 = '', updated_at = datetime('now')
+           WHERE id = ?`
+        ).run(nextJson, doc.id);
+        db.prepare(
+          `UPDATE document_signers
+           SET status = 'pending', token_hash = '', signed_at = NULL, signed_name = '',
+               signature_type = '', signature_png_name = '', signature_sha256 = '',
+               signed_ip = '', signed_user_agent = '', decline_reason = '', field_values_json = '{}'
+           WHERE document_id = ?`
+        ).run(doc.id);
+      } else {
+        db.prepare("UPDATE documents SET stub_values_json = ?, updated_at = datetime('now') WHERE id = ?").run(nextJson, doc.id);
+      }
+    })();
+
+    if (wasReset) {
+      const actor = req.user.display_name || req.user.username || 'User';
+      recordDocEvent(doc.id, {
+        eventType: 'details_changed_reset_to_draft',
+        actor,
+        ip: clientIp(req),
+        userAgent: req.get('user-agent') || '',
+        details: { previous_status: 'pending' },
+      });
+      if (access.task) {
+        db.prepare(
+          `INSERT INTO task_notes (task_id, author, body, kind, client_visible)
+           VALUES (?, ?, ?, 'comment', 1)`
+        ).run(
+          access.task.id,
+          actor,
+          `**${actor}** updated required details on **${doc.doc_key}** while pending signature. Previous signatures were voided and the contract was reopened as a Draft so all parties can re-sign the updated version.`
+        );
+      }
+    }
+
+    const updatedDoc = { ...doc, stub_values_json: nextJson, status: wasReset ? 'draft' : doc.status };
     res.json({
       ok: true,
+      reset_to_draft: wasReset,
       stub_values: merged,
       signing_blockers: getContractSigningBlockers(updatedDoc),
     });
@@ -421,7 +480,7 @@ function createContractStudioRouter() {
     // If still in draft, lock it to pending and mint tokens for all signers
     const generated = new Map();
     if (doc.status === 'draft') {
-      const contentSha = sha256Hex(doc.content_md || '');
+      const contentSha = sha256Hex(applyStubValues(doc.content_md || '', doc.stub_values_json));
       db.transaction(() => {
         db.prepare(
           "UPDATE documents SET status = 'pending', content_sha256 = ?, sent_at = datetime('now'), updated_at = datetime('now') WHERE id = ?"

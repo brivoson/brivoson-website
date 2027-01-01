@@ -773,6 +773,15 @@ async function loadAiUsage() {
     $('#ai-topup-balance').textContent = `${fmt(a.topup_credits_balance)} cr`;
     $('#ai-billing-status').textContent = String(a.billing_status || 'active').replace(/_/g, ' ').toUpperCase();
 
+    const tierSel = $('#ai-plan-tier-select');
+    const limInp = $('#ai-plan-limit-input');
+    const stSel = $('#ai-plan-status-select');
+    if (tierSel && ['starter', 'pro', 'business', 'scale'].includes(String(a.tier || '').toLowerCase())) {
+      tierSel.value = String(a.tier).toLowerCase();
+    }
+    if (limInp) limInp.value = String(a.monthly_credit_allowance || 4900);
+    if (stSel) stSel.value = a.billing_status === 'paused' ? 'paused' : 'active';
+
     const botsWrap = $('#ai-bots-breakdown');
     if (Array.isArray(data.bots) && data.bots.length) {
       botsWrap.innerHTML =
@@ -852,6 +861,44 @@ $('#stub-stripe-btn').addEventListener('click', async () => {
 
 const billingRefreshBtn = $('#billing-refresh-btn');
 if (billingRefreshBtn) billingRefreshBtn.addEventListener('click', loadBillingSummary);
+
+const aiTierSel = $('#ai-plan-tier-select');
+if (aiTierSel) {
+  const TIER_CAPS = { starter: 4900, pro: 10000, business: 20000, scale: 35000 };
+  aiTierSel.addEventListener('change', () => {
+    const limInp = $('#ai-plan-limit-input');
+    if (limInp && TIER_CAPS[aiTierSel.value]) limInp.value = String(TIER_CAPS[aiTierSel.value]);
+  });
+}
+
+const aiPlanForm = $('#ai-plan-form');
+if (aiPlanForm) {
+  aiPlanForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!currentProject) return;
+    const msgEl = $('#ai-plan-msg');
+    const btn = $('#ai-plan-save-btn');
+    btn.disabled = true;
+    try {
+      const res = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/ai-plan`, {
+        method: 'PATCH',
+        body: {
+          tier: $('#ai-plan-tier-select').value,
+          monthly_credit_allowance: Number($('#ai-plan-limit-input').value),
+          billing_status: $('#ai-plan-status-select').value,
+        },
+      });
+      msgEl.textContent = `Saved! AI plan set to ${String(res.tier).toUpperCase()} (${Number(res.monthly_credit_allowance).toLocaleString('en-US')} credits/mo · ${res.billing_status}).`;
+      msgEl.className = 'banner banner-ok';
+      await loadAiUsage();
+    } catch (err) {
+      msgEl.textContent = err.message;
+      msgEl.className = 'banner banner-err';
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
 
 const ticketsRefreshBtn = $('#tickets-refresh-btn');
 if (ticketsRefreshBtn) ticketsRefreshBtn.addEventListener('click', loadWorkRequests);

@@ -759,6 +759,72 @@ router.get('/projects/:slug/ai-usage', requireAuth, (req, res) => {
   });
 });
 
+// PATCH /api/portal/projects/:slug/ai-plan — client self-serve AI plan tier, credit cap & pause/resume
+const CLIENT_AI_TIERS = {
+  starter: { allowance: 4900, price_usd: 49 },
+  pro: { allowance: 10000, price_usd: 99 },
+  business: { allowance: 20000, price_usd: 199 },
+  scale: { allowance: 35000, price_usd: 349 },
+};
+
+router.patch('/projects/:slug/ai-plan', requireAuth, (req, res) => {
+  const project = canAccessProject(req.user, req.params.slug);
+  if (!project) return res.status(403).json({ error: 'you do not have access to this project' });
+
+  const acc = db.prepare('SELECT * FROM chatbot_accounts WHERE project_slug = ?').get(project.slug);
+  if (!acc) return res.status(404).json({ error: 'No AI chatbot account is configured for this project.' });
+
+  const body = req.body || {};
+  let nextTier = acc.tier || 'starter';
+  let nextAllowance = Number(acc.monthly_credit_allowance || 4900);
+  let nextStatus = acc.billing_status || 'active';
+  let nextOverage = acc.overage_policy || 'hard_stop';
+
+  if (body.tier && CLIENT_AI_TIERS[String(body.tier).toLowerCase()]) {
+    nextTier = String(body.tier).toLowerCase();
+    nextAllowance = CLIENT_AI_TIERS[nextTier].allowance;
+  }
+  if (body.monthly_credit_allowance !== undefined && body.monthly_credit_allowance !== '') {
+    const customAllowance = Math.round(Number(body.monthly_credit_allowance));
+    if (!Number.isFinite(customAllowance) || customAllowance < 100 || customAllowance > 200000) {
+      return res.status(400).json({ error: 'Monthly credit limit must be between 100 and 200,000.' });
+    }
+    nextAllowance = customAllowance;
+  }
+  if (body.billing_status !== undefined) {
+    const requested = String(body.billing_status).toLowerCase();
+    if (requested === 'paused' || (requested === 'active' && acc.billing_status !== 'suspended')) {
+      nextStatus = requested;
+    }
+  }
+  if (body.overage_policy && ['hard_stop', 'use_topup_then_stop'].includes(String(body.overage_policy))) {
+    nextOverage = String(body.overage_policy);
+  }
+
+  db.prepare(
+    `UPDATE chatbot_accounts
+     SET tier = ?, monthly_credit_allowance = ?, billing_status = ?, overage_policy = ?, updated_at = datetime('now')
+     WHERE project_slug = ?`
+  ).run(nextTier, nextAllowance, nextStatus, nextOverage, project.slug);
+
+  const actor = req.user.display_name || req.user.username || 'client';
+  db.prepare(
+    `INSERT INTO chatbot_credit_ledger (project_slug, chatbot_id, event_type, delta_credits, bucket, note)
+     VALUES (?, NULL, 'plan_update', 0, 'monthly', ?)`
+  ).run(
+    project.slug,
+    `Updated by ${actor}: tier=${nextTier}, limit=${nextAllowance} cr/mo, status=${nextStatus}`
+  );
+
+  res.json({
+    ok: true,
+    tier: nextTier,
+    monthly_credit_allowance: nextAllowance,
+    billing_status: nextStatus,
+    overage_policy: nextOverage,
+  });
+});
+
 // --- Live Client-Visible Work Requests & Tasks ---
 function nextClientTaskKey(projectSlug) {
   const prefix = String(projectSlug || 'task')

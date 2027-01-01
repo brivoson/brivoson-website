@@ -846,5 +846,147 @@
     });
   }
 
+  // --- AI Usage & Cost Monitor Widget ---
+  function fmtUsd(v) {
+    const n = Number(v || 0);
+    if (n === 0) return '$0.0000';
+    if (n < 0.01) return `$${n.toFixed(5)}`;
+    if (n < 1) return `$${n.toFixed(4)}`;
+    return `$${n.toFixed(2)}`;
+  }
+
+  function populateUsageProjectFilter() {
+    const sel = document.getElementById('usage-project-filter');
+    if (!sel) return;
+    const prev = sel.value;
+    sel.innerHTML =
+      '<option value="">All Customers</option>' +
+      (meta.projects || [])
+        .map((p) => `<option value="${esc(p.slug)}">${esc(p.name)} (${esc(p.slug)})</option>`)
+        .join('');
+    if (prev && [...sel.options].some((o) => o.value === prev)) sel.value = prev;
+  }
+
+  async function loadUsageWidget() {
+    const rangeSel = document.getElementById('usage-range-select');
+    const projSel = document.getElementById('usage-project-filter');
+    if (!rangeSel) return;
+    const range = rangeSel.value || 'month';
+    const proj = projSel ? projSel.value : '';
+    const qs = new URLSearchParams({ range });
+    if (proj) qs.set('project', proj);
+
+    try {
+      const data = await api(`/api/portal/admin/chatbots/usage?${qs.toString()}`);
+      const s = data.summary || {};
+      document.getElementById('usage-cost-usd').textContent = fmtUsd(s.provider_cost_usd);
+      document.getElementById('usage-credits-total').textContent = `${fmtNum(s.credits_charged)} credits billed`;
+      document.getElementById('usage-prompt-tokens').textContent = fmtNum(s.prompt_tokens);
+      document.getElementById('usage-completion-tokens').textContent = fmtNum(s.completion_tokens);
+      document.getElementById('usage-turns-total').textContent = fmtNum(s.total_turns);
+
+      const capsEl = document.getElementById('usage-provider-caps');
+      const provs = data.providers || [];
+      capsEl.innerHTML = provs
+        .map((p) => {
+          const cap = p.spend_limit_usd != null ? Number(p.spend_limit_usd) : null;
+          const pct = p.pct_of_cap != null ? p.pct_of_cap : 0;
+          const barClass = pct >= 95 ? 'danger' : pct >= 75 ? 'warn' : '';
+          const statusBadge = p.is_cap_reached
+            ? '<span class="pill pill-danger">CAP REACHED</span>'
+            : cap
+              ? `<span class="pill pill-on">${pct.toFixed(1)}% of $${cap.toFixed(2)} cap</span>`
+              : '<span class="pill pill-off">No hard cap</span>';
+          return `<div class="acct-stat" style="padding:10px 12px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <strong style="font-size:0.86rem;">${esc(p.label)}</strong>
+              <div style="display:flex;align-items:center;gap:6px;">
+                ${statusBadge}
+                <button type="button" class="btn btn-sm" data-edit-cap="${p.id}" data-cap-label="${esc(p.label)}" data-cap-val="${cap != null ? cap : ''}">Edit Cap</button>
+              </div>
+            </div>
+            <div class="mono muted" style="font-size:0.78rem;margin-top:4px;">
+              MTD: <strong>${fmtUsd(p.mtd_spend_usd)}</strong>${cap ? ` / $${cap.toFixed(2)}` : ''} · ${fmtNum(p.mtd_turns)} turns · ${fmtNum(p.mtd_tokens)} tokens
+            </div>
+            ${cap ? `<div class="progress-track"><div class="progress-fill ${barClass}" style="width:${Math.min(100, pct)}%;"></div></div>` : ''}
+          </div>`;
+        })
+        .join('');
+
+      const botBody = document.querySelector('#usage-by-bot-table tbody');
+      const byBot = data.byBot || [];
+      botBody.innerHTML = byBot.length
+        ? byBot
+            .map(
+              (b) => `<tr>
+                <td>
+                  <strong>${esc(b.bot_name)}</strong>
+                  <div class="mono muted" style="font-size:0.74rem;">${esc(b.bot_slug)} · ${esc(b.configured_model_id)}</div>
+                </td>
+                <td class="mono">${fmtNum(b.turns)}</td>
+                <td class="mono">${fmtNum(b.prompt_tokens)} / ${fmtNum(b.completion_tokens)}</td>
+                <td class="mono"><strong>${fmtUsd(b.provider_cost_usd)}</strong></td>
+              </tr>`
+            )
+            .join('')
+        : '<tr><td colspan="4" class="muted">No chatbots found.</td></tr>';
+
+      const modelBody = document.querySelector('#usage-by-model-table tbody');
+      const byModel = data.byModel || [];
+      modelBody.innerHTML = byModel.length
+        ? byModel
+            .map(
+              (m) => `<tr>
+                <td class="mono"><strong>${esc(m.model_id)}</strong></td>
+                <td class="mono">${fmtNum(m.turns)}</td>
+                <td class="mono">${fmtNum(m.prompt_tokens)} / ${fmtNum(m.completion_tokens)}</td>
+                <td class="mono"><strong>${fmtUsd(m.provider_cost_usd)}</strong></td>
+              </tr>`
+            )
+            .join('')
+        : '<tr><td colspan="4" class="muted">No model usage in this timeframe yet.</td></tr>';
+    } catch (err) {
+      showMsg(`Usage monitor error: ${err.message}`, true);
+    }
+  }
+
+  const usageRangeEl = document.getElementById('usage-range-select');
+  const usageProjEl = document.getElementById('usage-project-filter');
+  const usageRefreshEl = document.getElementById('usage-refresh-btn');
+  if (usageRangeEl) usageRangeEl.addEventListener('change', loadUsageWidget);
+  if (usageProjEl) usageProjEl.addEventListener('change', loadUsageWidget);
+  if (usageRefreshEl) usageRefreshEl.addEventListener('click', loadUsageWidget);
+
+  const capsContainer = document.getElementById('usage-provider-caps');
+  if (capsContainer) {
+    capsContainer.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-edit-cap]');
+      if (!btn) return;
+      const id = btn.dataset.editCap;
+      const label = btn.dataset.capLabel || 'Provider';
+      const cur = btn.dataset.capVal || '';
+      const raw = prompt(`Set monthly hard spend cap (USD) for "${label}" (leave blank to remove cap):`, cur);
+      if (raw === null) return;
+      const trimmed = raw.trim();
+      const val = trimmed === '' ? null : Number(trimmed);
+      if (val !== null && (!Number.isFinite(val) || val < 0)) {
+        return showMsg('Please enter a valid non-negative USD amount.', true);
+      }
+      try {
+        await api(`/api/portal/admin/chatbots/providers/${id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ spend_limit_usd: val }),
+        });
+        showMsg(val != null ? `Updated "${label}" monthly hard cap to $${val.toFixed(2)}.` : `Removed monthly hard cap for "${label}".`);
+        await reloadAll(selectedSlug);
+        await loadUsageWidget();
+      } catch (err) {
+        showMsg(err.message, true);
+      }
+    });
+  }
+
   await reloadAll();
+  populateUsageProjectFilter();
+  await loadUsageWidget();
 })();

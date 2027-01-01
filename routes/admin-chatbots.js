@@ -158,6 +158,124 @@ function createAdminChatbotsRouter(cfg = {}) {
     );
   });
 
+  // GET /api/portal/admin/chatbots/usage — real-time cost & token monitoring by provider, chatbot, and model
+  router.get('/usage', (req, res) => {
+    const range = String(req.query.range || 'month').toLowerCase();
+    const projectFilter = String(req.query.project || '').trim();
+
+    let dateClause = "m.created_at >= datetime('now', 'start of month')";
+    if (range === 'today') dateClause = "m.created_at >= datetime('now', 'start of day')";
+    else if (range === '7d') dateClause = "m.created_at >= datetime('now', '-7 days')";
+    else if (range === 'all') dateClause = '1 = 1';
+
+    const params = [];
+    let projectClause = '';
+    if (projectFilter) {
+      projectClause = ' AND b.project_slug = ?';
+      params.push(projectFilter);
+    }
+
+    const summary = db
+      .prepare(
+        `SELECT COUNT(*) AS total_turns,
+                COALESCE(SUM(m.prompt_tokens), 0) AS prompt_tokens,
+                COALESCE(SUM(m.completion_tokens), 0) AS completion_tokens,
+                COALESCE(SUM(m.provider_cost_usd), 0) AS provider_cost_usd,
+                COALESCE(SUM(m.credits_charged), 0) AS credits_charged
+         FROM chatbot_messages m
+         JOIN chatbots b ON b.id = m.chatbot_id
+         WHERE m.role = 'assistant' AND ${dateClause}${projectClause}`
+      )
+      .get(...params);
+
+    const byBot = db
+      .prepare(
+        `SELECT b.id AS chatbot_id, b.project_slug, COALESCE(p.name, b.project_slug) AS project_name,
+                b.name AS bot_name, b.slug AS bot_slug, b.model_id AS configured_model_id, b.enabled,
+                COALESCE(ps.label, aps.label, 'Unassigned') AS provider_label,
+                COUNT(m.id) AS turns,
+                COALESCE(SUM(m.prompt_tokens), 0) AS prompt_tokens,
+                COALESCE(SUM(m.completion_tokens), 0) AS completion_tokens,
+                COALESCE(SUM(m.provider_cost_usd), 0) AS provider_cost_usd,
+                COALESCE(SUM(m.credits_charged), 0) AS credits_charged
+         FROM chatbots b
+         LEFT JOIN portal_projects p ON p.slug = b.project_slug
+         LEFT JOIN chatbot_accounts a ON a.project_slug = b.project_slug
+         LEFT JOIN provider_secrets ps ON ps.id = b.provider_secret_id
+         LEFT JOIN provider_secrets aps ON aps.id = a.default_provider_secret_id
+         LEFT JOIN chatbot_messages m
+           ON m.chatbot_id = b.id AND m.role = 'assistant' AND ${dateClause}
+         ${projectFilter ? 'WHERE b.project_slug = ?' : ''}
+         GROUP BY b.id
+         ORDER BY provider_cost_usd DESC, turns DESC, b.project_slug ASC, b.name COLLATE NOCASE ASC`
+      )
+      .all(...params);
+
+    const byModel = db
+      .prepare(
+        `SELECT COALESCE(NULLIF(m.model_id, ''), 'unknown') AS model_id,
+                COUNT(*) AS turns,
+                COALESCE(SUM(m.prompt_tokens), 0) AS prompt_tokens,
+                COALESCE(SUM(m.completion_tokens), 0) AS completion_tokens,
+                COALESCE(SUM(m.provider_cost_usd), 0) AS provider_cost_usd,
+                COALESCE(SUM(m.credits_charged), 0) AS credits_charged
+         FROM chatbot_messages m
+         JOIN chatbots b ON b.id = m.chatbot_id
+         WHERE m.role = 'assistant' AND ${dateClause}${projectClause}
+         GROUP BY COALESCE(NULLIF(m.model_id, ''), 'unknown')
+         ORDER BY provider_cost_usd DESC, turns DESC`
+      )
+      .all(...params);
+
+    // Always compute calendar-month spend per provider key for hard-cap tracking
+    const providers = db
+      .prepare(
+        `SELECT ps.id, ps.label, ps.provider, ps.key_hint, ps.spend_limit_usd,
+                COUNT(m.id) AS mtd_turns,
+                COALESCE(SUM(m.prompt_tokens), 0) AS mtd_prompt_tokens,
+                COALESCE(SUM(m.completion_tokens), 0) AS mtd_completion_tokens,
+                COALESCE(SUM(m.provider_cost_usd), 0) AS mtd_spend_usd
+         FROM provider_secrets ps
+         LEFT JOIN chatbots b ON b.id IS NOT NULL
+         LEFT JOIN chatbot_accounts a ON a.project_slug = b.project_slug
+         LEFT JOIN chatbot_messages m
+           ON m.chatbot_id = b.id
+          AND m.role = 'assistant'
+          AND m.created_at >= datetime('now', 'start of month')
+          AND COALESCE(b.provider_secret_id, a.default_provider_secret_id) = ps.id
+         GROUP BY ps.id
+         ORDER BY mtd_spend_usd DESC, ps.label COLLATE NOCASE ASC`
+      )
+      .all()
+      .map((p) => {
+        const cap = p.spend_limit_usd != null ? Number(p.spend_limit_usd) : null;
+        const spent = Number(p.mtd_spend_usd || 0);
+        return {
+          ...p,
+          mtd_spend_usd: spent,
+          mtd_tokens: Number(p.mtd_prompt_tokens || 0) + Number(p.mtd_completion_tokens || 0),
+          pct_of_cap: cap && cap > 0 ? Math.min(100, (spent / cap) * 100) : null,
+          is_cap_reached: Boolean(cap && cap > 0 && spent >= cap),
+        };
+      });
+
+    res.json({
+      range,
+      project: projectFilter || null,
+      summary: {
+        total_turns: Number(summary?.total_turns || 0),
+        prompt_tokens: Number(summary?.prompt_tokens || 0),
+        completion_tokens: Number(summary?.completion_tokens || 0),
+        total_tokens: Number(summary?.prompt_tokens || 0) + Number(summary?.completion_tokens || 0),
+        provider_cost_usd: Number(summary?.provider_cost_usd || 0),
+        credits_charged: Number(summary?.credits_charged || 0),
+      },
+      providers,
+      byBot,
+      byModel,
+    });
+  });
+
   // POST /api/portal/admin/chatbots/models/sync — refresh live pricing & retirement status from OpenRouter
   router.post('/models/sync', async (req, res) => {
     try {

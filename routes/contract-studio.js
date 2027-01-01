@@ -4,7 +4,12 @@ const express = require('express');
 const { db } = require('../lib/db');
 const { requireAuth, requireAdmin, canAccessProject } = require('../lib/auth');
 const {
+  sha256Hex,
+  generateSigningToken,
   findDocumentByIdOrKey,
+  recordDocEvent,
+  clientIp,
+  publicBaseUrl,
   recordDocumentRevision,
   listDocumentRevisions,
   getDocumentPdfBuffer,
@@ -348,14 +353,212 @@ function createContractStudioRouter() {
     res.status(201).json(created);
   });
 
-  // PATCH /api/contracts/:key/comments/:commentId — admin resolve/reopen line note
-  router.patch('/:key/comments/:commentId', requireAuth, requireAdmin, (req, res) => {
+  // PATCH /api/contracts/:key/comments/:commentId — customers & admins can resolve/reopen line notes
+  router.patch('/:key/comments/:commentId', requireAuth, (req, res) => {
     const doc = findDocumentByIdOrKey(req.params.key);
     if (!doc) return res.status(404).json({ error: 'contract not found' });
+    const access = checkContractAccess(req.user, doc);
+    if (!access.allowed) return res.status(403).json({ error: 'you do not have access to this contract' });
     const commentId = Number(req.params.commentId);
     const nextStatus = req.body?.status === 'resolved' ? 'resolved' : 'open';
     db.prepare('UPDATE document_line_comments SET status = ? WHERE id = ? AND document_id = ?').run(nextStatus, commentId, doc.id);
     res.json({ ok: true, id: commentId, status: nextStatus });
+  });
+
+  // DELETE /api/contracts/:key/comments/:commentId — customers & admins can delete comments (and child replies)
+  router.delete('/:key/comments/:commentId', requireAuth, (req, res) => {
+    const doc = findDocumentByIdOrKey(req.params.key);
+    if (!doc) return res.status(404).json({ error: 'contract not found' });
+    const access = checkContractAccess(req.user, doc);
+    if (!access.allowed) return res.status(403).json({ error: 'you do not have access to this contract' });
+    if (doc.status === 'completed') {
+      return res.status(409).json({ error: 'Comments on a completed contract cannot be deleted.' });
+    }
+    const commentId = Number(req.params.commentId);
+    db.transaction(() => {
+      db.prepare('DELETE FROM document_line_comments WHERE parent_id = ? AND document_id = ?').run(commentId, doc.id);
+      db.prepare('DELETE FROM document_line_comments WHERE id = ? AND document_id = ?').run(commentId, doc.id);
+    })();
+    res.status(204).end();
+  });
+
+  // POST /api/contracts/:key/sign-url — customers & admins get a direct /sign/:token link once all checks pass
+  router.post('/:key/sign-url', requireAuth, (req, res) => {
+    const doc = findDocumentByIdOrKey(req.params.key);
+    if (!doc) return res.status(404).json({ error: 'contract not found' });
+    const access = checkContractAccess(req.user, doc);
+    if (!access.allowed) return res.status(403).json({ error: 'you do not have access to this contract' });
+    if (doc.status === 'completed' || doc.status === 'voided') {
+      return res.status(409).json({ error: `This contract is already ${doc.status}.` });
+    }
+
+    const blockers = getContractSigningBlockers(doc);
+    if (!blockers.can_sign) {
+      const reasons = [];
+      if (blockers.open_notes_count > 0) {
+        reasons.push(`${blockers.open_notes_count} unresolved review note${blockers.open_notes_count === 1 ? '' : 's'}`);
+      }
+      if (blockers.unfilled_stubs.length > 0) {
+        reasons.push(`${blockers.unfilled_stubs.length} unfilled detail${blockers.unfilled_stubs.length === 1 ? '' : 's'}`);
+      }
+      return res.status(409).json({ error: `Resolve all checks before signing: ${reasons.join(' and ')}.` });
+    }
+
+    const signers = db
+      .prepare('SELECT * FROM document_signers WHERE document_id = ? ORDER BY sign_order ASC, id ASC')
+      .all(doc.id);
+    if (!signers.length) {
+      return res.status(400).json({ error: 'No signers are configured on this contract yet.' });
+    }
+
+    // If still in draft, lock it to pending and mint tokens for all signers
+    const generated = new Map();
+    if (doc.status === 'draft') {
+      const contentSha = sha256Hex(doc.content_md || '');
+      db.transaction(() => {
+        db.prepare(
+          "UPDATE documents SET status = 'pending', content_sha256 = ?, sent_at = datetime('now'), updated_at = datetime('now') WHERE id = ?"
+        ).run(contentSha, doc.id);
+        for (const s of signers) {
+          const tok = generateSigningToken();
+          generated.set(s.id, tok);
+          db.prepare("UPDATE document_signers SET token_hash = ?, status = 'pending' WHERE id = ?").run(sha256Hex(tok), s.id);
+        }
+      })();
+      recordDocEvent(doc.id, {
+        eventType: 'sent',
+        actor: req.user.username || 'client',
+        ip: clientIp(req),
+        userAgent: req.get('user-agent') || '',
+        details: { initiated_from: 'contract_studio' },
+      });
+    }
+
+    const uEmail = String(req.user.email || '').trim().toLowerCase();
+    const uName = String(req.user.username || '').trim().toLowerCase();
+    const preferClient = !access.isAdmin || Boolean(req.body?.as_customer);
+
+    let targetSigner = null;
+    if (preferClient) {
+      targetSigner =
+        signers.find((s) => uEmail && String(s.email || '').toLowerCase() === uEmail && s.status !== 'signed') ||
+        signers.find((s) => String(s.signer_key || '').toLowerCase() !== 'brivoson' && s.status !== 'signed') ||
+        signers.find((s) => s.status !== 'signed') ||
+        null;
+    } else {
+      targetSigner =
+        signers.find((s) => uEmail && String(s.email || '').toLowerCase() === uEmail && s.status !== 'signed') ||
+        signers.find((s) => uName && String(s.signer_key || '').toLowerCase() === uName && s.status !== 'signed') ||
+        signers.find((s) => String(s.signer_key || '').toLowerCase() === 'brivoson' && s.status !== 'signed') ||
+        signers.find((s) => s.status !== 'signed') ||
+        null;
+    }
+
+    if (!targetSigner) {
+      return res.status(409).json({ error: 'All signers have already signed this contract.' });
+    }
+
+    let rawToken = generated.get(targetSigner.id);
+    if (!rawToken) {
+      rawToken = generateSigningToken();
+      db.prepare('UPDATE document_signers SET token_hash = ? WHERE id = ?').run(sha256Hex(rawToken), targetSigner.id);
+    }
+
+    const base = publicBaseUrl(req);
+    res.json({
+      ok: true,
+      signing_path: `/sign/${rawToken}`,
+      signing_url: `${base}/sign/${rawToken}`,
+      signer_name: targetSigner.name,
+    });
+  });
+
+  // POST /api/contracts/:key/void — customer (reject/decline pending) or admin (void pending)
+  router.post('/:key/void', requireAuth, (req, res) => {
+    const doc = findDocumentByIdOrKey(req.params.key);
+    if (!doc) return res.status(404).json({ error: 'contract not found' });
+    const access = checkContractAccess(req.user, doc);
+    if (!access.allowed) return res.status(403).json({ error: 'you do not have access to this contract' });
+    if (doc.status === 'completed') {
+      return res.status(409).json({ error: 'Completed contracts cannot be voided.' });
+    }
+    if (doc.status === 'voided') {
+      return res.status(409).json({ error: 'This contract is already voided.' });
+    }
+    if (!access.isAdmin && doc.status !== 'pending') {
+      return res.status(409).json({ error: 'Draft contracts can be edited with review notes; only pending contracts can be rejected.' });
+    }
+
+    const reason = String(req.body?.reason || '').trim().slice(0, 500);
+    const actor = req.user.display_name || req.user.username || 'User';
+
+    db.transaction(() => {
+      db.prepare("UPDATE documents SET status = 'voided', voided_at = datetime('now'), updated_at = datetime('now') WHERE id = ?").run(doc.id);
+      db.prepare("UPDATE document_signers SET token_hash = '' WHERE document_id = ?").run(doc.id);
+      if (!access.isAdmin) {
+        db.prepare("UPDATE document_signers SET status = 'declined', decline_reason = ? WHERE document_id = ? AND LOWER(signer_key) != 'brivoson'").run(
+          reason,
+          doc.id
+        );
+      }
+    })();
+
+    recordDocEvent(doc.id, {
+      eventType: access.isAdmin ? 'voided' : 'declined',
+      actor,
+      ip: clientIp(req),
+      userAgent: req.get('user-agent') || '',
+      details: { reason, voided: true },
+    });
+
+    if (access.task) {
+      db.prepare(
+        `INSERT INTO task_notes (task_id, author, body, kind, client_visible)
+         VALUES (?, ?, ?, 'comment', 1)`
+      ).run(
+        access.task.id,
+        actor,
+        `**${actor}** ${access.isAdmin ? 'voided' : 'rejected and voided'} **${doc.doc_key}** (${doc.title})${reason ? `:\n\n${reason}` : '.'}`
+      );
+    }
+
+    res.json({ ok: true, status: 'voided' });
+  });
+
+  // POST /api/contracts/:key/reopen — admin unlocks a pending or voided contract back to draft for editing
+  router.post('/:key/reopen', requireAuth, requireAdmin, (req, res) => {
+    const doc = findDocumentByIdOrKey(req.params.key);
+    if (!doc) return res.status(404).json({ error: 'contract not found' });
+    if (doc.status === 'completed') {
+      return res.status(409).json({ error: 'Completed contracts cannot be reopened. Duplicate it as a new draft instead.' });
+    }
+    if (doc.status === 'draft') {
+      return res.status(409).json({ error: 'This contract is already an editable draft.' });
+    }
+
+    db.transaction(() => {
+      db.prepare(
+        `UPDATE documents
+         SET status = 'draft', sent_at = NULL, voided_at = NULL, content_sha256 = '', updated_at = datetime('now')
+         WHERE id = ?`
+      ).run(doc.id);
+      db.prepare(
+        `UPDATE document_signers
+         SET status = 'pending', token_hash = '', signed_at = NULL, signed_name = '',
+             signature_data = '', signed_ip = '', signed_user_agent = '', decline_reason = ''
+         WHERE document_id = ?`
+      ).run(doc.id);
+    })();
+
+    recordDocEvent(doc.id, {
+      eventType: 'reopened_for_editing',
+      actor: req.user.username,
+      ip: clientIp(req),
+      userAgent: req.get('user-agent') || '',
+      details: { previous_status: doc.status },
+    });
+
+    res.json({ ok: true, status: 'draft' });
   });
 
   // POST /api/contracts/:key/invoices — 1-click generate & attach Stripe invoice directly from contract

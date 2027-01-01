@@ -307,17 +307,25 @@
             <span class="badge" data-bcs-status></span>
           </div>
           <div class="bcs-actions">
+            <button type="button" class="btn btn-sm hidden" data-bcs-view-as></button>
             <button type="button" class="btn btn-sm hidden" data-bcs-mode>Edit Markdown</button>
             <button type="button" class="btn btn-sm hidden" data-bcs-vis></button>
             <button type="button" class="btn btn-sm btn-primary hidden" data-bcs-sign-now>✍ Sign Contract</button>
             <button type="button" class="btn btn-sm hidden" data-bcs-send>Send Links</button>
             <button type="button" class="btn btn-sm hidden" data-bcs-remind>Send Reminder</button>
+            <button type="button" class="btn btn-sm hidden" data-bcs-reopen>Reopen Draft</button>
+            <button type="button" class="btn btn-sm btn-danger hidden" data-bcs-void>Void</button>
             <a class="btn btn-sm" data-bcs-pdf href="#" target="_blank" rel="noopener noreferrer">PDF ↗</a>
             <button type="button" class="btn btn-sm" data-bcs-toggle-tools title="Collapse or expand right tools panel">Hide Tools</button>
             <button type="button" class="btn btn-sm btn-danger hidden" data-bcs-delete>Delete</button>
-            ${embedded ? `<a class="btn btn-sm" href="/contracts/${encodeURIComponent(docKey)}" target="_blank" rel="noopener noreferrer">Full Screen ↗</a>` : ''}
+            ${embedded ? `<a class="btn btn-sm" data-bcs-fullscreen href="/contracts/${encodeURIComponent(docKey)}" target="_blank" rel="noopener noreferrer">Full Screen ↗</a>` : ''}
           </div>
         </header>
+
+        <div class="hidden" data-bcs-customer-banner style="padding:7px 16px;background:rgba(245,158,11,0.16);border-bottom:1px solid rgba(245,158,11,0.4);color:#fbbf24;font-size:0.82rem;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+          <span><strong>Customer Preview Mode</strong> — You are seeing exactly what the customer sees (admin tools hidden).</span>
+          <button type="button" class="btn btn-sm" data-bcs-exit-customer>← Back to Admin View</button>
+        </div>
 
         <div class="banner hidden" data-bcs-banner style="margin:0;border-radius:0;"></div>
 
@@ -394,7 +402,7 @@
               <button type="button" class="btn btn-sm hidden" data-bcs-save-signers style="width:100%;">Save Signers</button>
             </details>
 
-            <details class="bcs-card">
+            <details class="bcs-card" data-bcs-invoices-card>
               <summary>Attached Invoices (<span data-bcs-invoices-count>0</span>)</summary>
               <div data-bcs-invoices-list></div>
             </details>
@@ -445,6 +453,7 @@
 
     let state = null;
     let editMode = false;
+    let viewAsCustomer = false;
     let liveStubValues = {};
     let draftSigners = [];
     let activeComposerIndex = null;
@@ -452,6 +461,10 @@
     let activeLineIndex = null;
     const collapsedNotes = new Set();
     let initializedCollapsed = false;
+
+    function isActingAdmin() {
+      return Boolean(state?.is_admin && !viewAsCustomer);
+    }
 
     function applyStubsToHtml(html) {
       let out = html;
@@ -565,22 +578,30 @@
               </div>
             `;
           } else {
-            const resBtn = state.is_admin
+            const isLocked = state.document.status === 'completed';
+            const resBtn = !isLocked
               ? `<button type="button" class="btn btn-sm" style="font-size:10.5px;padding:2px 7px;" data-bcs-resolve="${t.id}" data-next-status="${
                   t.status === 'resolved' ? 'open' : 'resolved'
                 }">${t.status === 'resolved' ? 'Reopen' : 'Resolve'}</button>`
               : '';
+            const delBtn = !isLocked
+              ? `<button type="button" class="btn btn-sm" style="font-size:10.5px;padding:2px 6px;color:#b91c1c;" data-bcs-del-note="${t.id}" title="Delete comment">✕</button>`
+              : '';
             const repliesHtml = (t.replies || [])
               .map((rep) => {
                 const rdt = rep.created_at ? new Date(rep.created_at + 'Z').toLocaleDateString('en-US') : '';
-                return `<div class="bcs-margin-reply"><div>${esc(rep.body)}</div><div style="font-size:10.5px;color:#64748b;margin-top:2px;"><strong>${esc(rep.author_name)}</strong> (${esc(rep.author_role)}) · ${esc(rdt)}</div></div>`;
+                const rDel = !isLocked
+                  ? `<button type="button" style="border:0;background:none;color:#94a3b8;cursor:pointer;font-size:11px;padding:0 3px;" data-bcs-del-note="${rep.id}" title="Delete reply">✕</button>`
+                  : '';
+                return `<div class="bcs-margin-reply"><div style="display:flex;justify-content:space-between;gap:4px;"><span>${esc(rep.body)}</span>${rDel}</div><div style="font-size:10.5px;color:#64748b;margin-top:2px;"><strong>${esc(rep.author_name)}</strong> (${esc(rep.author_role)}) · ${esc(rdt)}</div></div>`;
               })
               .join('');
             card.innerHTML = `
               <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:4px;">
                 <span style="font-size:10.5px;color:#64748b;"><strong>${esc(t.author_name)}</strong> · ${esc(dt)}${replyCount ? ` · ${replyCount}r` : ''}</span>
-                <div style="display:flex;gap:4px;">
+                <div style="display:flex;gap:3px;">
                   ${resBtn}
+                  ${delBtn}
                   <button type="button" class="btn btn-sm" style="font-size:10.5px;padding:1px 6px;" data-bcs-toggle-note="${t.id}" title="Collapse note">−</button>
                 </div>
               </div>
@@ -674,6 +695,14 @@
         <div style="margin-bottom:3px;">${openNotes === 0 ? '✓ All line notes resolved' : `⚠ <strong>${openNotes}</strong> open line note${openNotes === 1 ? '' : 's'}`}</div>
         <div>${unfilled.length === 0 ? '✓ All bracketed details filled' : `⚠ <strong>${unfilled.length}</strong> bracketed blank${unfilled.length === 1 ? '' : 's'} left`}</div>
       `;
+      const signBtn = q('[data-bcs-sign-now]');
+      if (signBtn && !isActingAdmin()) {
+        signBtn.disabled = !canSign;
+        signBtn.title = canSign ? 'Sign this contract' : 'Resolve all review notes and fill all required details before signing';
+      } else if (signBtn) {
+        signBtn.disabled = false;
+        signBtn.title = '';
+      }
     }
 
     function renderStubs() {
@@ -699,7 +728,7 @@
 
     function renderSigners() {
       const card = q('[data-bcs-signers-card]');
-      if (!state.is_admin) {
+      if (!isActingAdmin()) {
         card.classList.add('hidden');
         return;
       }
@@ -745,6 +774,8 @@
 
     function renderInvoicesAndRevisions() {
       const invs = state.invoices || [];
+      const invCard = q('[data-bcs-invoices-card]');
+      if (invCard) invCard.classList.toggle('hidden', !isActingAdmin() && invs.length === 0);
       const invCnt = q('[data-bcs-invoices-count]');
       if (invCnt) invCnt.textContent = String(invs.length);
       q('[data-bcs-invoices-list]').innerHTML = invs.length
@@ -766,7 +797,7 @@
       const revs = state.revisions || [];
       const revCnt = q('[data-bcs-revisions-count]');
       if (revCnt) revCnt.textContent = String(revs.length);
-      if (!state.is_admin || !revs.length) {
+      if (!isActingAdmin() || !revs.length) {
         revCard.classList.add('hidden');
         return;
       }
@@ -794,23 +825,51 @@
       st.className = `badge ${doc.status === 'completed' ? 'badge-live' : 'badge-pending'}`;
       q('[data-bcs-pdf]').href = `/api/contracts/${encodeURIComponent(doc.doc_key)}/pdf`;
 
+      const adminMode = isActingAdmin();
+      const isDraft = doc.status === 'draft';
+      const isPending = doc.status === 'pending';
+      const isVoided = doc.status === 'voided';
+
+      // Admin preview toggle button + banner
+      const viewAsBtn = q('[data-bcs-view-as]');
+      const custBanner = q('[data-bcs-customer-banner]');
       if (state.is_admin) {
-        const isDraft = doc.status === 'draft';
-        const isPending = doc.status === 'pending';
-        const modeBtn = q('[data-bcs-mode]');
-        modeBtn.classList.toggle('hidden', !isDraft);
-        modeBtn.textContent = editMode ? 'Branded Preview' : 'Edit Markdown';
+        viewAsBtn.classList.remove('hidden');
+        viewAsBtn.textContent = viewAsCustomer ? '← Admin View' : '👁 View as Customer';
+        custBanner.classList.toggle('hidden', !viewAsCustomer);
+      } else {
+        viewAsBtn.classList.add('hidden');
+        custBanner.classList.add('hidden');
+      }
 
-        const visBtn = q('[data-bcs-vis]');
-        visBtn.classList.remove('hidden');
-        visBtn.textContent = doc.client_visible ? 'Visible (Hide)' : 'Hidden (Show)';
+      if (!adminMode && editMode) editMode = false;
 
-        q('[data-bcs-sign-now]').classList.toggle('hidden', !(isDraft || isPending));
-        q('[data-bcs-send]').classList.toggle('hidden', !isDraft);
-        q('[data-bcs-remind]').classList.toggle('hidden', !isPending);
-        q('[data-bcs-delete]').classList.toggle('hidden', !isDraft);
-        q('[data-bcs-billing-card]').classList.remove('hidden');
+      const modeBtn = q('[data-bcs-mode]');
+      modeBtn.classList.toggle('hidden', !(adminMode && isDraft));
+      modeBtn.textContent = editMode ? 'Branded Preview' : 'Edit Markdown';
 
+      const visBtn = q('[data-bcs-vis]');
+      visBtn.classList.toggle('hidden', !adminMode);
+      if (adminMode) visBtn.textContent = doc.client_visible ? 'Visible (Hide)' : 'Hidden (Show)';
+
+      // Sign Contract: visible to both admins & customers on draft/pending
+      q('[data-bcs-sign-now]').classList.toggle('hidden', !(isDraft || isPending));
+
+      // Admin-only actions
+      q('[data-bcs-send]').classList.toggle('hidden', !(adminMode && isDraft));
+      q('[data-bcs-remind]').classList.toggle('hidden', !(adminMode && isPending));
+      q('[data-bcs-reopen]').classList.toggle('hidden', !(adminMode && (isPending || isVoided)));
+      q('[data-bcs-delete]').classList.toggle('hidden', !(adminMode && (isDraft || isVoided)));
+      q('[data-bcs-billing-card]').classList.toggle('hidden', !adminMode);
+      const fsBtn = q('[data-bcs-fullscreen]');
+      if (fsBtn) fsBtn.classList.toggle('hidden', !adminMode);
+
+      // Void / Reject: visible to admin on pending, or customer on pending
+      const voidBtn = q('[data-bcs-void]');
+      voidBtn.classList.toggle('hidden', !isPending);
+      voidBtn.textContent = adminMode ? 'Void' : 'Reject Contract';
+
+      if (state.is_admin) {
         q('[data-bcs-edit-title]').value = doc.title;
         q('[data-bcs-edit-task]').value = doc.source_task_key || '';
         q('[data-bcs-edit-md]').value = doc.content_md;
@@ -859,6 +918,57 @@
         await api(`/api/portal/admin/documents/${encodeURIComponent(docKey)}`, { method: 'DELETE' });
         if (onDeleted) onDeleted();
         else window.location.href = '/portal/admin/documents';
+      } catch (err) {
+        showBanner(err.message, true);
+      }
+    });
+
+    q('[data-bcs-view-as]')?.addEventListener('click', () => {
+      viewAsCustomer = !viewAsCustomer;
+      syncUi();
+    });
+    q('[data-bcs-exit-customer]')?.addEventListener('click', () => {
+      viewAsCustomer = false;
+      syncUi();
+    });
+
+    q('[data-bcs-void]')?.addEventListener('click', async () => {
+      const adminMode = isActingAdmin();
+      const ok = window.brivosonDialog
+        ? await window.brivosonDialog.confirm({
+            title: adminMode ? 'Void Contract' : 'Reject Contract',
+            message: adminMode
+              ? 'Void this pending contract? All signing links will be invalidated. You can reopen it as a draft afterward.'
+              : 'Reject and void this contract? Brivoson will be notified so they can revise and reopen it for you.',
+            confirmLabel: adminMode ? 'Void Contract' : 'Reject Contract',
+            danger: true,
+          })
+        : window.confirm(adminMode ? 'Void this pending contract?' : 'Reject and void this contract?');
+      if (!ok) return;
+      clearBanner();
+      try {
+        await api(`/api/contracts/${encodeURIComponent(docKey)}/void`, { method: 'POST', body: JSON.stringify({}) });
+        showBanner(adminMode ? 'Contract voided. Click "Reopen Draft" whenever you want to edit it again.' : 'Contract rejected and voided. Brivoson has been notified.');
+        await load();
+      } catch (err) {
+        showBanner(err.message, true);
+      }
+    });
+
+    q('[data-bcs-reopen]')?.addEventListener('click', async () => {
+      const ok = window.brivosonDialog
+        ? await window.brivosonDialog.confirm({
+            title: 'Reopen Contract for Editing',
+            message: 'Unlock this contract back to Draft so you can edit it? Any existing signing links or partial signatures will be cleared.',
+            confirmLabel: 'Reopen Draft',
+          })
+        : window.confirm('Reopen this contract back to Draft for editing?');
+      if (!ok) return;
+      clearBanner();
+      try {
+        await api(`/api/contracts/${encodeURIComponent(docKey)}/reopen`, { method: 'POST', body: JSON.stringify({}) });
+        showBanner('Contract reopened as an editable Draft.');
+        await load();
       } catch (err) {
         showBanner(err.message, true);
       }
@@ -920,8 +1030,12 @@
     q('[data-bcs-sign-now]').addEventListener('click', async () => {
       clearBanner();
       try {
-        const res = await api(`/api/portal/admin/documents/${state.document.id}/sign-now`, { method: 'POST' });
+        const res = await api(`/api/contracts/${encodeURIComponent(docKey)}/sign-url`, {
+          method: 'POST',
+          body: JSON.stringify({ as_customer: !isActingAdmin() }),
+        });
         if (res.signing_path) window.open(res.signing_path, '_blank', 'noopener,noreferrer');
+        await load();
       } catch (err) {
         showBanner(err.message, true);
       }
@@ -1021,6 +1135,19 @@
         if (collapsedNotes.has(id)) collapsedNotes.delete(id);
         else collapsedNotes.add(id);
         renderMarginRail();
+        return;
+      }
+      const delBtn = e.target.closest('[data-bcs-del-note]');
+      if (delBtn) {
+        e.stopPropagation();
+        const id = Number(delBtn.dataset.bcsDelNote);
+        try {
+          await api(`/api/contracts/${encodeURIComponent(docKey)}/comments/${id}`, { method: 'DELETE' });
+          collapsedNotes.delete(id);
+          await load();
+        } catch (err) {
+          showBanner(err.message, true);
+        }
         return;
       }
       const resBtn = e.target.closest('[data-bcs-resolve]');

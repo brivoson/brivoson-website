@@ -6,6 +6,7 @@ const { requireAuth, requireAdmin, canAccessProject } = require('../lib/auth');
 const {
   findDocumentByIdOrKey,
   recordDocumentRevision,
+  listDocumentRevisions,
   getDocumentPdfBuffer,
   sanitizePdfFilename,
   parseStubValues,
@@ -169,6 +170,7 @@ function createContractStudioRouter() {
     const invoices = db
       .prepare('SELECT * FROM document_invoices WHERE document_id = ? ORDER BY id DESC')
       .all(doc.id);
+    const revisions = access.isAdmin ? listDocumentRevisions(doc.id) : [];
 
     const stubValues = parseStubValues(doc.stub_values_json);
     const stubs = extractBracketStubs(doc.content_md || '');
@@ -197,6 +199,7 @@ function createContractStudioRouter() {
       signers,
       comments,
       invoices,
+      revisions,
       project: access.project ? { slug: access.project.slug, name: access.project.name, stripe_customer_id: access.project.stripe_customer_id } : null,
       is_admin: access.isAdmin,
       stripe_configured: isStripeConfigured(),
@@ -244,6 +247,7 @@ function createContractStudioRouter() {
     const body = req.body || {};
     const nextTitle = body.title !== undefined ? String(body.title).trim() || doc.title : doc.title;
     const nextMd = body.content_md !== undefined ? String(body.content_md) : doc.content_md;
+    const nextTaskKey = body.source_task_key !== undefined ? String(body.source_task_key || '').trim() : doc.source_task_key;
     const nextVisible = body.client_visible !== undefined ? (body.client_visible ? 1 : 0) : doc.client_visible;
     const nextTotal = body.billing_total_cents !== undefined ? Math.max(0, Math.round(Number(body.billing_total_cents) || 0)) : doc.billing_total_cents;
     const nextPct = body.billing_deposit_pct !== undefined ? Math.max(0, Math.min(100, Math.round(Number(body.billing_deposit_pct) || 50))) : doc.billing_deposit_pct;
@@ -256,11 +260,26 @@ function createContractStudioRouter() {
 
     db.prepare(
       `UPDATE documents
-       SET title = ?, content_md = ?, client_visible = ?,
+       SET title = ?, content_md = ?, source_task_key = ?, client_visible = ?,
            billing_total_cents = ?, billing_deposit_pct = ?, billing_monthly_cents = ?, billing_auto_invoice = ?,
            updated_at = datetime('now')
        WHERE id = ?`
-    ).run(nextTitle, nextMd, nextVisible, nextTotal, nextPct, nextMonthly, nextAuto, doc.id);
+    ).run(nextTitle, nextMd, nextTaskKey, nextVisible, nextTotal, nextPct, nextMonthly, nextAuto, doc.id);
+
+    if (Array.isArray(body.signers) && doc.status === 'draft') {
+      db.prepare('DELETE FROM document_signers WHERE document_id = ?').run(doc.id);
+      const ins = db.prepare(
+        `INSERT INTO document_signers (document_id, signer_key, name, email, role_label, sign_order, status)
+         VALUES (?, ?, ?, ?, ?, ?, 'pending')`
+      );
+      body.signers.forEach((s, idx) => {
+        const name = String(s?.name || '').trim();
+        const email = String(s?.email || '').trim().toLowerCase();
+        const roleLabel = String(s?.role_label || '').trim();
+        const key = String(s?.signer_key || `signer-${idx + 1}`).trim().toLowerCase().replace(/[^a-z0-9_-]/g, '') || `signer-${idx + 1}`;
+        if (name || email) ins.run(doc.id, key, name || email, email, roleLabel, idx + 1);
+      });
+    }
 
     if (body.content_md !== undefined && nextMd !== doc.content_md) {
       recordDocumentRevision(doc.id, {

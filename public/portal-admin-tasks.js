@@ -866,12 +866,22 @@
     const rowStyle = isVoided ? ' style="opacity:0.46;filter:grayscale(1);"' : '';
     const linkStyle = isVoided ? ' style="color:inherit;text-decoration:line-through;"' : '';
 
+    const studioHref = `/contracts/${encodeURIComponent(d.doc_key)}`;
+    const visBadge = d.client_visible
+      ? '<span class="pill pill-ok">Visible to customer</span>'
+      : '<span class="pill pill-muted">Hidden from customer</span>';
+    const notesPill = d.open_notes_count > 0
+      ? `<span class="pill pill-warn">${d.open_notes_count} open note${d.open_notes_count === 1 ? '' : 's'}</span>`
+      : '';
+
     return `<div class="file-row" data-doc-key="${esc(d.doc_key)}"${rowStyle}>
       <div class="file-ico">DOC</div>
       <div class="file-info">
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-          <a href="${esc(docHref)}" class="file-name"${linkStyle}>${esc(d.title)}</a>
+          <a href="${esc(studioHref)}" target="_blank" rel="noopener noreferrer" class="file-name"${linkStyle}>${esc(d.title)}</a>
           <span class="pill ${d.status === 'completed' ? 'pill-ok' : d.status === 'pending' ? 'pill-warn' : 'pill-muted'}">${esc(d.status)}</span>
+          ${!isVoided ? visBadge : ''}
+          ${notesPill}
         </div>
         <div class="muted" style="font-size:0.78rem;margin-top:2px;">
           <span class="mono">${esc(d.doc_key)}</span> · ${signedCount}/${signers.length} signed${hashInfo}
@@ -879,7 +889,8 @@
         ${signerPills ? `<div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px;">${signerPills}</div>` : ''}
       </div>
       <div class="file-controls">
-        ${d.status === 'draft' ? `<a class="btn btn-sm" href="${esc(docHref)}">Edit Document</a>` : ''}
+        ${!isVoided ? `<button type="button" class="btn btn-sm" title="${d.client_visible ? 'Hide from customer' : 'Show to customer'}" data-toggle-task-doc-vis="${esc(d.doc_key)}" data-next-vis="${d.client_visible ? '0' : '1'}">${d.client_visible ? '⇄ Hide' : '⇄ Show'}</button>` : ''}
+        <a class="btn btn-sm" href="${esc(studioHref)}" target="_blank" rel="noopener noreferrer">Open Studio ↗</a>
         ${
           iAlreadySigned
             ? '<span class="pill pill-ok">✓ You Signed</span>'
@@ -888,7 +899,6 @@
               : ''
         }
         ${d.status === 'completed' ? `<a class="btn btn-sm btn-primary" href="${esc(pdfView)}" target="_blank" rel="noopener noreferrer">View Signed PDF</a>` : ''}
-        ${d.status === 'pending' ? `<a class="btn btn-sm" href="${esc(pdfView)}" target="_blank" rel="noopener noreferrer">View PDF</a>` : ''}
       </div>
     </div>`;
   }
@@ -1423,6 +1433,25 @@
       if (unqueue) {
         composerDraft.files.splice(Number(unqueue.dataset.unqueueIdx), 1);
         renderDetail();
+        return;
+      }
+
+      const docVisBtn = e.target.closest('[data-toggle-task-doc-vis]');
+      if (docVisBtn) {
+        const docKey = docVisBtn.dataset.toggleTaskDocVis;
+        const nextVis = docVisBtn.dataset.nextVis === '1';
+        docVisBtn.disabled = true;
+        try {
+          await api(`/api/contracts/${encodeURIComponent(docKey)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ client_visible: nextVis }),
+          });
+          toast(nextVis ? 'Contract is now visible to customer' : 'Contract hidden from customer');
+          await reloadTask();
+        } catch (err) {
+          docVisBtn.disabled = false;
+          toast(err.message, true);
+        }
         return;
       }
 

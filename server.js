@@ -45,7 +45,7 @@ const VERSIONED_ASSETS = [
   'portal-admin-documents.js',
   'portal-admin-chatbots.js',
   'portal-admin-billing.js',
-  'contract-studio.js',
+  'contract-studio-widget.js',
   'sign.js',
   'file-viewer.js',
   'verify.js',

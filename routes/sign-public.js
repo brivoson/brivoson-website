@@ -17,6 +17,8 @@ const {
   syncDocumentPdfToTask,
   finalizeDocument,
   getDocumentPdfBuffer,
+  getContractSigningBlockers,
+  applyStubValues,
 } = require('../lib/documents');
 
 const MAX_SIG_PNG_BYTES = 500 * 1024; // 500 KB
@@ -134,6 +136,19 @@ function createSignPublicRouter({ cfg, mailer }) {
     const body = req.body || {};
     if (body.consent_accepted !== true) {
       return res.status(400).json({ error: 'You must accept the electronic signature disclosure to sign.' });
+    }
+
+    const blockers = getContractSigningBlockers(doc);
+    if (!blockers.can_sign) {
+      const reasons = [];
+      if (blockers.open_notes > 0) reasons.push(`${blockers.open_notes} unresolved review note(s)`);
+      if (blockers.unfilled_stubs.length > 0) {
+        reasons.push(`unfilled bracketed field(s): ${blockers.unfilled_stubs.join(', ')}`);
+      }
+      return res.status(409).json({
+        error: `This contract cannot be signed yet — please resolve ${reasons.join(' and ')} first.`,
+        signing_blockers: blockers,
+      });
     }
 
     const signedName = String(body.signed_name || signer.name).trim();

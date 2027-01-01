@@ -203,11 +203,67 @@
         font-size: 0.84rem;
         line-height: 1.5;
       }
-      .bcs-paper-sheet {
+      .bcs-paper-stack {
         flex: 0 1 780px;
         min-width: 0;
         width: 100%;
         max-width: 780px;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+      @media (max-width: 960px) {
+        .bcs-paper-stack { flex: none !important; width: 100% !important; max-width: 100% !important; }
+      }
+      .bcs-cert-sheet {
+        min-height: 0 !important;
+      }
+      .bcs-cert-body {
+        padding: 22px 54px 32px;
+        font-family: 'Plus Jakarta Sans', Helvetica, Arial, sans-serif;
+        font-size: 12.5px;
+        line-height: 1.5;
+        color: #1e293b;
+      }
+      @media (max-width: 640px) {
+        .bcs-cert-body { padding: 18px 18px 24px; }
+      }
+      .bcs-cert-hash {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 10.5px;
+        background: #f1f5f9;
+        color: #0f172a;
+        padding: 4px 7px;
+        border-radius: 4px;
+        border: 1px solid #cbd5e1;
+        word-break: break-all;
+        display: block;
+      }
+      .bcs-cert-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin: 12px 0 16px;
+      }
+      @media (max-width: 640px) {
+        .bcs-cert-grid { grid-template-columns: 1fr; }
+      }
+      .bcs-cert-box {
+        padding: 10px 12px;
+        border: 1px solid #e2e8f0;
+        border-radius: 6px;
+        background: #f8fafc;
+      }
+      .bcs-cert-label {
+        font-size: 10px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #64748b;
+        margin-bottom: 4px;
+      }
+      .bcs-paper-sheet {
+        width: 100%;
         min-height: 1056px;
         background: #ffffff !important;
         color: #1e293b !important;
@@ -420,23 +476,27 @@
         <div class="bcs-body" data-bcs-body>
           <main class="bcs-canvas">
             <div class="bcs-doc-stage" data-bcs-stage>
-              <article class="bcs-paper-sheet" data-bcs-paper>
-                <div class="bcs-paper-top-bar"></div>
-                <div class="bcs-paper-letterhead">
-                  <div class="bcs-paper-brand">
-                    <img src="/favicon.svg" alt="" width="30" height="30" />
-                    <div>
-                      <div class="bcs-paper-brand-name">BRIVOSON LLC</div>
-                      <div class="bcs-paper-brand-sub">717 DOVER DR. · MIDLOTHIAN, TX 76065 · BRIVOSON.COM</div>
+              <div class="bcs-paper-stack">
+                <article class="bcs-paper-sheet" data-bcs-paper>
+                  <div class="bcs-paper-top-bar"></div>
+                  <div class="bcs-paper-letterhead">
+                    <div class="bcs-paper-brand">
+                      <img src="/favicon.svg" alt="" width="30" height="30" />
+                      <div>
+                        <div class="bcs-paper-brand-name">BRIVOSON LLC</div>
+                        <div class="bcs-paper-brand-sub">717 DOVER DR. · MIDLOTHIAN, TX 76065 · BRIVOSON.COM</div>
+                      </div>
+                    </div>
+                    <div class="bcs-paper-meta">
+                      <div data-bcs-paper-key>${esc(docKey)}</div>
+                      <div data-bcs-paper-status style="color:#b45309;margin-top:2px;">DRAFT</div>
                     </div>
                   </div>
-                  <div class="bcs-paper-meta">
-                    <div data-bcs-paper-key>${esc(docKey)}</div>
-                    <div data-bcs-paper-status style="color:#b45309;margin-top:2px;">DRAFT</div>
-                  </div>
-                </div>
-                <div class="bcs-paper-body" data-bcs-paper-body><p class="muted">Loading contract…</p></div>
-              </article>
+                  <div class="bcs-paper-body" data-bcs-paper-body><p class="muted">Loading contract…</p></div>
+                </article>
+
+                <article class="bcs-paper-sheet bcs-cert-sheet hidden" data-bcs-cert-sheet></article>
+              </div>
 
               <aside class="bcs-margin-rail" data-bcs-margin-rail aria-label="Review margin notes"></aside>
             </div>
@@ -1030,6 +1090,100 @@
         .join('');
     }
 
+    function renderCertificate() {
+      const certEl = q('[data-bcs-cert-sheet]');
+      if (!certEl) return;
+      const doc = state.document;
+      const isLocked = doc.status === 'pending' || doc.status === 'completed';
+      if (!isLocked) {
+        certEl.classList.add('hidden');
+        certEl.innerHTML = '';
+        return;
+      }
+      certEl.classList.remove('hidden');
+      const isCompleted = doc.status === 'completed';
+      const signers = state.signers || [];
+      const events = state.events || [];
+
+      const signerRows = signers
+        .map((s) => {
+          const isSigned = s.status === 'signed';
+          const badge = isSigned
+            ? '<span style="display:inline-block;padding:2px 7px;border-radius:999px;background:#dcfce7;color:#065f46;font-weight:700;font-size:10.5px;">✓ SIGNED</span>'
+            : `<span style="display:inline-block;padding:2px 7px;border-radius:999px;background:#fef3c7;color:#92400e;font-weight:700;font-size:10.5px;">${esc(String(s.status || 'pending').toUpperCase())}</span>`;
+          const shaBlock = isSigned && s.signature_sha256
+            ? `<div style="margin-top:5px;"><div class="bcs-cert-label">Signature SHA-256</div><code class="bcs-cert-hash">${esc(s.signature_sha256)}</code></div>`
+            : '<div style="margin-top:4px;font-size:11px;color:#64748b;font-style:italic;">Cryptographic signature SHA-256 will be generated upon signing.</div>';
+          return `<div style="padding:10px 12px;border:1px solid #cbd5e1;border-radius:6px;margin-bottom:8px;background:#ffffff;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+              <div><strong>${esc(s.signed_name || s.name)}</strong>${s.role_label ? ` <span style="color:#64748b;">· ${esc(s.role_label)}</span>` : ''}</div>
+              ${badge}
+            </div>
+            <div style="font-size:11px;color:#475569;margin-top:3px;">
+              ${s.email ? `${esc(s.email)}` : ''}${isSigned && s.signed_at ? ` · Signed ${esc(s.signed_at)} UTC` : ''}${isSigned && s.signed_ip ? ` · IP ${esc(s.signed_ip)}` : ''}
+            </div>
+            ${shaBlock}
+          </div>`;
+        })
+        .join('');
+
+      const eventRows = events.length
+        ? events
+            .slice(-12)
+            .map(
+              (ev) => `<div style="display:flex;justify-content:space-between;gap:8px;padding:4px 0;border-bottom:1px solid #e2e8f0;font-size:11px;">
+                <span><strong>${esc(String(ev.event_type || '').replace(/_/g, ' '))}</strong> · ${esc(ev.actor || 'system')}${ev.ip ? ` <span style="color:#64748b;">(${esc(ev.ip)})</span>` : ''}</span>
+                <span style="color:#64748b;white-space:nowrap;">${esc(ev.created_at || '')} UTC</span>
+              </div>`
+            )
+            .join('')
+        : '<div style="font-size:11px;color:#64748b;">No audit events recorded yet.</div>';
+
+      certEl.innerHTML = `
+        <div class="bcs-paper-top-bar"></div>
+        <div class="bcs-cert-body">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:12px;border-bottom:1.5px solid #0b1120;">
+            <div>
+              <div style="font-size:10px;font-weight:700;letter-spacing:0.1em;color:#b45309;text-transform:uppercase;">ESIGN &amp; UETA Electronic Record</div>
+              <div style="font-size:16px;font-weight:700;color:#0b1120;margin-top:2px;">Certificate of Execution &amp; Cryptographic Audit</div>
+            </div>
+            <div style="text-align:right;">
+              <span style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:10.5px;font-weight:700;background:${isCompleted ? '#dcfce7' : '#fef3c7'};color:${isCompleted ? '#065f46' : '#92400e'};">
+                ${isCompleted ? '✓ FULLY EXECUTED & SEALED' : 'LOCKED · SIGNING IN PROGRESS'}
+              </span>
+              <div style="font-size:10.5px;color:#64748b;margin-top:4px;">${esc(doc.doc_key)}${doc.completed_at ? ` · Completed ${esc(doc.completed_at)} UTC` : doc.sent_at ? ` · Locked ${esc(doc.sent_at)} UTC` : ''}</div>
+            </div>
+          </div>
+
+          <div class="bcs-cert-grid">
+            <div class="bcs-cert-box">
+              <div class="bcs-cert-label">Locked Contract Content SHA-256</div>
+              <code class="bcs-cert-hash">${esc(doc.content_sha256 || 'Not yet hashed')}</code>
+            </div>
+            <div class="bcs-cert-box">
+              <div class="bcs-cert-label">Final Executed PDF SHA-256</div>
+              <code class="bcs-cert-hash">${esc(doc.final_pdf_sha256 || (isCompleted ? 'Unavailable' : 'Generated once all parties sign'))}</code>
+            </div>
+          </div>
+
+          <div style="margin-bottom:16px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+              <strong style="font-size:12.5px;color:#0b1120;">Party Signatures &amp; Cryptographic Hashes</strong>
+              <a href="/verify" target="_blank" rel="noopener noreferrer" style="font-size:11px;font-weight:600;color:#2563eb;text-decoration:none;">Verify PDF Integrity ↗</a>
+            </div>
+            ${signerRows}
+          </div>
+
+          <div>
+            <strong style="font-size:12.5px;color:#0b1120;display:block;margin-bottom:6px;">Audit Trail</strong>
+            <div style="padding:8px 12px;border:1px solid #e2e8f0;border-radius:6px;background:#f8fafc;">
+              ${eventRows}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
     function syncUi() {
       const doc = state.document;
       if (!embedded) document.title = `${doc.doc_key} — ${doc.title} | Brivoson`;
@@ -1101,6 +1255,7 @@
 
       renderGate();
       renderPaper();
+      renderCertificate();
       renderNotesList();
       renderSigners();
       renderInvoicesAndRevisions();

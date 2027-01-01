@@ -73,6 +73,92 @@
 
         <div id="cb-msg" class="banner hidden"></div>
 
+        <!-- Google AI / LLM Cost & Usage Monitor -->
+        <section class="card" id="ai-usage-widget" style="margin-bottom:18px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+            <div>
+              <h2 style="margin:0 0 2px;">AI Usage &amp; Cost Monitor</h2>
+              <div class="muted" style="font-size:0.82rem;">Real-time wholesale spend, token tracking per chatbot &amp; model, and monthly hard caps.</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <select id="usage-project-filter" aria-label="Filter usage by customer" style="min-width:150px;">
+                <option value="">All Customers</option>
+              </select>
+              <select id="usage-range-select" aria-label="Usage time range">
+                <option value="month" selected>This Month (MTD)</option>
+                <option value="7d">Last 7 Days</option>
+                <option value="today">Today</option>
+                <option value="all">All Time</option>
+              </select>
+              <button type="button" id="usage-refresh-btn" class="btn btn-sm">Refresh</button>
+            </div>
+          </div>
+
+          <div id="usage-provider-caps" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-bottom:12px;"></div>
+
+          <div class="acct-stats" style="margin-top:0;margin-bottom:14px;">
+            <div class="acct-stat">
+              <div class="acct-stat-label">Wholesale Cost</div>
+              <div class="acct-stat-val mono" id="usage-cost-usd">$0.0000</div>
+              <div class="muted" style="font-size:0.74rem;margin-top:2px;" id="usage-credits-total">0 credits billed</div>
+            </div>
+            <div class="acct-stat">
+              <div class="acct-stat-label">Input Tokens</div>
+              <div class="acct-stat-val mono" id="usage-prompt-tokens">0</div>
+              <div class="muted" style="font-size:0.74rem;margin-top:2px;">Prompt context</div>
+            </div>
+            <div class="acct-stat">
+              <div class="acct-stat-label">Output Tokens</div>
+              <div class="acct-stat-val mono" id="usage-completion-tokens">0</div>
+              <div class="muted" style="font-size:0.74rem;margin-top:2px;">Generated replies</div>
+            </div>
+            <div class="acct-stat">
+              <div class="acct-stat-label">AI Turns</div>
+              <div class="acct-stat-val mono" id="usage-turns-total">0</div>
+              <div class="muted" style="font-size:0.74rem;margin-top:2px;">Assistant responses</div>
+            </div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;">
+            <div>
+              <h3 style="margin:0 0 6px;font-size:0.92rem;">Usage by Chatbot (Independent)</h3>
+              <div class="table-wrap">
+                <table class="data-table" id="usage-by-bot-table">
+                  <thead>
+                    <tr>
+                      <th>Chatbot</th>
+                      <th>Turns</th>
+                      <th>Tokens (In / Out)</th>
+                      <th>Cost</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr><td colspan="4" class="muted">Loading usage…</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div>
+              <h3 style="margin:0 0 6px;font-size:0.92rem;">Usage by Model</h3>
+              <div class="table-wrap">
+                <table class="data-table" id="usage-by-model-table">
+                  <thead>
+                    <tr>
+                      <th>Model</th>
+                      <th>Turns</th>
+                      <th>Tokens (In / Out)</th>
+                      <th>Cost</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr><td colspan="4" class="muted">Loading usage…</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <!-- Customer Account Switcher & Summary -->
         <section class="card">
           <div class="customer-bar">

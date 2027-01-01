@@ -279,7 +279,8 @@ function createContractStudioRouter() {
           `UPDATE document_signers
            SET status = 'pending', token_hash = '', signed_at = NULL, signed_name = '',
                signature_type = '', signature_png_name = '', signature_sha256 = '',
-               signed_ip = '', signed_user_agent = '', decline_reason = '', field_values_json = '{}'
+               signed_ip = '', signed_ua = '', consent_accepted = 0, viewed_at = NULL,
+               decline_reason = '', field_values_json = '{}'
            WHERE document_id = ?`
         ).run(doc.id);
       } else {
@@ -619,7 +620,8 @@ function createContractStudioRouter() {
         `UPDATE document_signers
          SET status = 'pending', token_hash = '', signed_at = NULL, signed_name = '',
              signature_type = '', signature_png_name = '', signature_sha256 = '',
-             signed_ip = '', signed_user_agent = '', decline_reason = '', field_values_json = '{}'
+             signed_ip = '', signed_ua = '', consent_accepted = 0, viewed_at = NULL,
+             decline_reason = '', field_values_json = '{}'
          WHERE document_id = ?`
       ).run(doc.id);
     })();

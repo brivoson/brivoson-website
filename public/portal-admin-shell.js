@@ -24,6 +24,8 @@
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M9 15l2 2 4-4"/></svg>',
     chat:
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>',
+    billing:
+      '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="5" width="20" height="14" rx="2"/><line x1="2" y1="10" x2="22" y2="10"/></svg>',
     dashboard:
       '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>',
     account:
@@ -72,6 +74,7 @@
           ${navLink('projects', '/portal/admin', 'Projects', ICONS.projects)}
           ${navLink('tasks', '/portal/admin/tasks', 'Tasks', ICONS.tasks)}
           ${navLink('documents', '/portal/admin/documents', 'Documents', ICONS.documents)}
+          ${navLink('billing', '/portal/admin/billing', 'Billing & Invoices', ICONS.billing)}
           ${navLink('chatbots', '/portal/admin/chatbots', 'Customer Chatbots', ICONS.chat)}
           ${navLink('users', '/portal/admin/users', 'Users & Invites', ICONS.users)}
           ${navLink('wiki', '/portal/admin/wiki', 'Internal Wiki', ICONS.wiki)}

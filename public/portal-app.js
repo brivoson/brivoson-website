@@ -571,14 +571,17 @@ async function loadBillingSummary() {
   const sumEl = $('#billing-invoices-summary');
   const metaEl = $('#billing-invoices-meta');
   const custMeta = $('#billing-customer-meta');
-  const connectBtn = $('#admin-connect-stripe-btn');
-  const invBtn = $('#admin-create-invoice-btn');
+  const manageLink = $('#admin-manage-billing-link');
 
   try {
     const data = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/billing/summary`);
     if (badge) {
       badge.textContent = !data.configured ? 'Not Configured' : data.mode === 'test' ? 'Stripe Test' : 'Stripe Live';
       badge.className = `badge ${data.configured ? 'badge-live' : 'badge-pending'}`;
+    }
+    const activeSub = (data.subscriptions || []).find((s) => s.status === 'active' || s.status === 'trialing');
+    if (activeSub) {
+      $('#billing-plan-name').textContent = `${activeSub.plan_name} (${fmtCentsUsd(activeSub.amount_cents)}/${activeSub.interval || 'mo'})`;
     }
     if (custMeta) {
       custMeta.textContent = data.stripe_customer_id
@@ -602,8 +605,10 @@ async function loadBillingSummary() {
     }
 
     const isAdminLive = me && me.role === 'admin' && !clientPreview;
-    if (connectBtn) connectBtn.classList.toggle('hidden', !isAdminLive || !data.configured || Boolean(data.stripe_customer_id));
-    if (invBtn) invBtn.classList.toggle('hidden', !isAdminLive || !data.configured);
+    if (manageLink) {
+      manageLink.href = `/portal/admin/billing?project=${encodeURIComponent(currentProject.slug)}`;
+      manageLink.classList.toggle('hidden', !isAdminLive);
+    }
 
     if (!tbody) return;
     if (!invs.length) {
@@ -737,65 +742,6 @@ $('#stub-stripe-btn').addEventListener('click', async () => {
 
 const billingRefreshBtn = $('#billing-refresh-btn');
 if (billingRefreshBtn) billingRefreshBtn.addEventListener('click', loadBillingSummary);
-
-const connectStripeBtn = $('#admin-connect-stripe-btn');
-if (connectStripeBtn) {
-  connectStripeBtn.addEventListener('click', async () => {
-    if (!currentProject) return;
-    const box = $('#billing-stub-msg');
-    const email = prompt(`Optional client billing email for ${currentProject.name} (leave blank to skip):`, '');
-    if (email === null) return;
-    connectStripeBtn.disabled = true;
-    try {
-      const res = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/billing/customer`, {
-        method: 'POST',
-        body: { email: email.trim() },
-      });
-      currentProject.stripe_customer_id = res.stripe_customer_id;
-      box.textContent = `Linked Stripe Customer ${res.stripe_customer_id} to ${currentProject.name}.`;
-      box.className = 'banner banner-ok';
-      await loadBillingSummary();
-    } catch (err) {
-      box.textContent = err.message;
-      box.className = 'banner banner-err';
-    } finally {
-      connectStripeBtn.disabled = false;
-    }
-  });
-}
-
-const createInvoiceBtn = $('#admin-create-invoice-btn');
-if (createInvoiceBtn) {
-  createInvoiceBtn.addEventListener('click', async () => {
-    if (!currentProject) return;
-    const box = $('#billing-stub-msg');
-    const description = prompt(`Invoice description for ${currentProject.name}:`, 'Website & Monthly Support');
-    if (!description || !description.trim()) return;
-    const rawAmt = prompt('Invoice amount in USD (e.g. 99.00):', '');
-    if (rawAmt === null) return;
-    const amountUsd = Number(rawAmt.trim());
-    if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
-      box.textContent = 'Please enter a valid USD amount greater than 0.';
-      box.className = 'banner banner-err';
-      return;
-    }
-    createInvoiceBtn.disabled = true;
-    try {
-      const res = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/billing/invoices`, {
-        method: 'POST',
-        body: { description: description.trim(), amount_usd: amountUsd, days_until_due: 15 },
-      });
-      box.textContent = `Created invoice ${res.invoice?.number || ''} (${fmtCentsUsd(res.invoice?.total)}). It is now ready to pay below!`;
-      box.className = 'banner banner-ok';
-      await loadBillingSummary();
-    } catch (err) {
-      box.textContent = err.message;
-      box.className = 'banner banner-err';
-    } finally {
-      createInvoiceBtn.disabled = false;
-    }
-  });
-}
 
 const stubTicketForm = $('#stub-ticket-form');
 if (stubTicketForm) {

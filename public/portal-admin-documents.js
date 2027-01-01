@@ -531,6 +531,7 @@
           <span class="doc-status doc-status-${esc(activeDoc.status)}">${esc(activeDoc.status)}</span>
         </div>
         <div class="btn-group">
+          <a class="btn btn-sm" href="/contracts/${encodeURIComponent(activeDoc.doc_key)}" target="_blank" rel="noopener noreferrer">Full-Screen Studio ↗</a>
           ${isDraft ? '<button type="button" class="btn btn-sm" id="doc-save-btn">Save Draft</button>' : ''}
           ${
             isDraft

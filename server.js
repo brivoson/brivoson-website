@@ -23,6 +23,7 @@ const createSignPublicRouter = require('./routes/sign-public');
 const createAdminChatbotsRouter = require('./routes/admin-chatbots');
 const createChatbotPublicRouter = require('./routes/chatbot-public');
 const { createStripeWebhookRouter } = require('./routes/stripe-webhook');
+const { createContractStudioRouter } = require('./routes/contract-studio');
 
 const MAX_CHAT_LEN = 1500;
 const CONV_COOKIE = 'bv_chat_conv';
@@ -44,6 +45,7 @@ const VERSIONED_ASSETS = [
   'portal-admin-documents.js',
   'portal-admin-chatbots.js',
   'portal-admin-billing.js',
+  'contract-studio.js',
   'sign.js',
   'file-viewer.js',
   'verify.js',
@@ -243,7 +245,19 @@ function createApp(overrides = {}) {
     fs.readFileSync(path.join(viewsDir, 'portal-admin-billing.html'), 'utf8'),
     assetHashes
   );
+  const contractStudioHtml = injectAssetVersions(
+    fs.readFileSync(path.join(viewsDir, 'contract-studio.html'), 'utf8'),
+    assetHashes
+  );
   const accountHtml = injectAssetVersions(fs.readFileSync(path.join(viewsDir, 'account.html'), 'utf8'), assetHashes);
+
+  app.get('/contracts/:key', (req, res) => {
+    const user = sessionUserFromReq(req);
+    if (!user) return res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
+    res.set('Cache-Control', 'no-cache, must-revalidate');
+    res.type('html').send(contractStudioHtml);
+  });
+  app.use('/api/contracts', createContractStudioRouter());
 
   app.get('/portal/admin/billing', (req, res) => {
     const user = sessionUserFromReq(req);

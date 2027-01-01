@@ -52,3 +52,14 @@ test('formatInvoiceSummary and formatPaymentMethodSummary normalize Stripe objec
     'First Financial •••• 6789'
   );
 });
+
+test('handleStripeWebhookEvent gracefully ignores unknown customers and missing event types', () => {
+  const { handleStripeWebhookEvent } = require('../routes/stripe-webhook');
+  assert.equal(handleStripeWebhookEvent(null).handled, false);
+  const res = handleStripeWebhookEvent({
+    type: 'invoice.paid',
+    data: { object: { customer: 'cus_nonexistent_test_999', number: 'INV-999' } },
+  });
+  assert.equal(res.handled, false);
+  assert.equal(res.reason, 'unmatched_customer');
+});

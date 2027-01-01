@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Billing &amp; Invoices — Brivoson Admin</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <script src="/theme.js"></script>
+  <link rel="stylesheet" href="/portal.css" />
+  <style>
+    .mono { font-family: 'JetBrains Mono', monospace; font-size: 0.84rem; }
+    .billing-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; margin-top: 18px; }
+    .field-row { margin-bottom: 12px; }
+    .field-row label { display: block; font-size: 0.84rem; font-weight: 600; margin-bottom: 5px; }
+    .field-row input, .field-row select { width: 100%; }
+    .link-box { margin-top: 14px; padding: 12px; border-radius: 10px; border: 1px solid var(--border, rgba(148,163,184,0.3)); background: rgba(16,185,129,0.08); }
+    .link-url { word-break: break-all; font-family: 'JetBrains Mono', monospace; font-size: 0.8rem; margin: 6px 0 10px; }
+  </style>
+</head>
+<body>
+  <div class="admin-layout">
+    <aside id="admin-sidebar" class="admin-sidebar" data-active="billing"></aside>
+
+    <div class="admin-content">
+      <header class="admin-mobile-bar">
+        <a href="/" class="portal-brand" title="Back to brivoson.com">
+          <img src="/favicon.svg" alt="" width="26" height="26" />
+          <span>Brivoson Admin</span>
+        </a>
+        <div class="admin-mobile-actions">
+          <button type="button" class="admin-menu-btn" data-theme-toggle aria-label="Toggle dark mode"></button>
+          <button type="button" id="admin-menu-toggle" class="admin-menu-btn" aria-label="Open navigation"></button>
+        </div>
+      </header>
+
+      <main class="portal-container">
+        <div class="portal-hero-row">
+          <div>
+            <h1 style="margin-bottom:4px;">Client Billing &amp; Subscriptions</h1>
+            <p class="muted" style="margin:0;">
+              Set up monthly recurring fees, issue one-time Stripe invoices, and manage client billing profiles — no popups.
+            </p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <a id="back-to-client-portal" href="/portal" class="btn btn-sm">← Client Portal</a>
+            <button type="button" id="open-stripe-portal-btn" class="btn btn-sm btn-primary">Open Stripe Billing Portal ↗</button>
+          </div>
+        </div>
+
+        <div id="billing-msg" class="banner hidden"></div>
+
+        <!-- Client Selector & Stripe Customer Link -->
+        <section class="card">
+          <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;">
+            <div style="flex:1;min-width:240px;">
+              <label for="billing-project-select" style="display:block;font-weight:700;margin-bottom:6px;">Select Client Project</label>
+              <select id="billing-project-select" style="min-width:260px;max-width:420px;">
+                <option value="">Loading projects…</option>
+              </select>
+            </div>
+            <div id="customer-status-area" style="display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;">
+              <span id="stripe-mode-badge" class="badge badge-pending">Checking Stripe…</span>
+              <span id="stripe-customer-pill" class="mono muted"></span>
+            </div>
+          </div>
+
+          <form id="link-customer-form" class="hidden" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border,rgba(148,163,184,0.22));display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">
+            <div style="flex:1;min-width:240px;">
+              <label for="link-customer-email" style="display:block;font-size:0.84rem;font-weight:600;margin-bottom:5px;">Client Billing Email (optional — used for Stripe invoices &amp; receipts)</label>
+              <input type="email" id="link-customer-email" placeholder="owner@clientdomain.com" style="width:100%;" />
+            </div>
+            <button type="submit" id="link-customer-submit" class="btn btn-primary">Link Stripe Customer</button>
+          </form>
+        </section>
+
+        <!-- Monthly Subscription & One-Time Invoice Forms -->
+        <div class="billing-grid">
+          <section class="card">
+            <h2 style="margin:0 0 4px;">Start Monthly Fee (Subscription)</h2>
+            <p class="muted" style="margin:0 0 14px;font-size:0.84rem;">
+              Generates a secure Stripe Checkout link your client can use to enroll in automatic monthly billing (card or ACH).
+            </p>
+            <form id="subscription-form">
+              <div class="field-row">
+                <label for="sub-plan-name">Monthly Plan Name</label>
+                <input type="text" id="sub-plan-name" value="Monthly Website &amp; Support" required />
+              </div>
+              <div class="field-row">
+                <label for="sub-amount-usd">Monthly Fee (USD / month)</label>
+                <input type="number" id="sub-amount-usd" step="0.01" min="1" placeholder="99.00" required />
+              </div>
+              <div class="field-row">
+                <label for="sub-client-email">Client Email (optional — pre-fills Stripe Checkout)</label>
+                <input type="email" id="sub-client-email" placeholder="owner@clientdomain.com" />
+              </div>
+              <button type="submit" id="sub-submit-btn" class="btn btn-primary">Generate Monthly Checkout Link</button>
+            </form>
+
+            <div id="sub-link-result" class="link-box hidden">
+              <strong style="font-size:0.88rem;">Shareable Monthly Subscription Link Ready</strong>
+              <div id="sub-link-url" class="link-url"></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" id="copy-sub-link-btn" class="btn btn-sm">Copy Link</button>
+                <a id="open-sub-link-btn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">Open Checkout ↗</a>
+              </div>
+            </div>
+          </section>
+
+          <section class="card">
+            <h2 style="margin:0 0 4px;">Create One-Time Invoice</h2>
+            <p class="muted" style="margin:0 0 14px;font-size:0.84rem;">
+              Creates and finalizes a live Stripe Invoice with a hosted Pay Invoice link and downloadable PDF receipt.
+            </p>
+            <form id="invoice-form">
+              <div class="field-row">
+                <label for="inv-description">Invoice Description</label>
+                <input type="text" id="inv-description" value="Website Build &amp; Setup" required />
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                <div class="field-row">
+                  <label for="inv-amount-usd">Amount (USD)</label>
+                  <input type="number" id="inv-amount-usd" step="0.01" min="1" placeholder="250.00" required />
+                </div>
+                <div class="field-row">
+                  <label for="inv-due-days">Due In (Days)</label>
+                  <input type="number" id="inv-due-days" min="1" max="90" value="15" required />
+                </div>
+              </div>
+              <div class="field-row">
+                <label for="inv-client-email">Client Email (optional — sends invoice email if linked)</label>
+                <input type="email" id="inv-client-email" placeholder="owner@clientdomain.com" />
+              </div>
+              <button type="submit" id="inv-submit-btn" class="btn btn-primary">Create &amp; Finalize Invoice</button>
+            </form>
+
+            <div id="inv-link-result" class="link-box hidden">
+              <strong id="inv-result-heading" style="font-size:0.88rem;">Invoice Created</strong>
+              <div id="inv-link-url" class="link-url"></div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" id="copy-inv-link-btn" class="btn btn-sm">Copy Pay Link</button>
+                <a id="open-inv-link-btn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">Pay Invoice ↗</a>
+                <a id="open-inv-pdf-btn" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm">PDF ↗</a>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- Active Monthly Subscriptions -->
+        <section class="card" style="margin-top:18px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+            <h2 style="margin:0;">Active Monthly Subscriptions</h2>
+            <button type="button" id="refresh-billing-btn" class="btn btn-sm">Refresh</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table" id="admin-subs-table">
+              <thead>
+                <tr>
+                  <th>Plan</th>
+                  <th>Amount</th>
+                  <th>Status</th>
+                  <th>Next Renewal</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td colspan="4" class="muted">Select a client project above.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <!-- Invoices & Receipts History -->
+        <section class="card" style="margin-top:18px;">
+          <h2 style="margin:0 0 10px;">Invoices &amp; Receipts</h2>
+          <div class="table-wrap">
+            <table class="data-table" id="admin-invoices-table">
+              <thead>
+                <tr>
+                  <th>Invoice</th>
+                  <th>Description</th>
+                  <th>Date</th>
+                  <th>Status</th>
+                  <th>Amount</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td colspan="6" class="muted">Select a client project above.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script src="/portal-admin-shell.js"></script>
+  <script src="/portal-admin-billing.js"></script>
+</body>
+</html>

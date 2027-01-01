@@ -451,10 +451,11 @@ router.get('/projects/:slug/billing/summary', requireAuth, async (req, res) => {
 
   try {
     const stripe = getStripeClient();
-    const [customer, invList, pmList] = await Promise.all([
+    const [customer, invList, pmList, subList] = await Promise.all([
       stripe.customers.retrieve(customerId, { expand: ['invoice_settings.default_payment_method'] }),
       stripe.invoices.list({ customer: customerId, limit: 25 }),
       stripe.paymentMethods.list({ customer: customerId, limit: 3 }).catch(() => ({ data: [] })),
+      stripe.subscriptions.list({ customer: customerId, status: 'all', limit: 10, expand: ['data.items.data.price.product'] }).catch(() => ({ data: [] })),
     ]);
 
     let defaultPm = null;
@@ -467,6 +468,27 @@ router.get('/projects/:slug/billing/summary', requireAuth, async (req, res) => {
       }
     }
 
+    const subscriptions = (subList.data || []).map((s) => {
+      const item = s.items?.data?.[0];
+      const price = item?.price;
+      const prod = price?.product;
+      const planName =
+        (prod && typeof prod === 'object' && prod.name) ||
+        price?.nickname ||
+        s.description ||
+        'Monthly Retainer';
+      const periodEnd = item?.current_period_end || s.current_period_end || null;
+      return {
+        id: s.id,
+        status: s.status,
+        plan_name: planName,
+        amount_cents: Number(price?.unit_amount || 0),
+        currency: String(price?.currency || 'usd').toUpperCase(),
+        interval: price?.recurring?.interval || 'month',
+        current_period_end: periodEnd ? new Date(periodEnd * 1000).toISOString() : null,
+      };
+    });
+
     const invoices = (invList.data || []).map(formatInvoiceSummary).filter(Boolean);
     const openInvoices = invoices.filter((i) => i.status === 'open');
     const openBalanceCents = openInvoices.reduce((sum, i) => sum + Number(i.amount_due || 0), 0);
@@ -477,6 +499,7 @@ router.get('/projects/:slug/billing/summary', requireAuth, async (req, res) => {
       stripe_customer_id: customerId,
       plan_label: project.plan_label || 'Managed Website & Support',
       payment_method: defaultPm,
+      subscriptions,
       invoices,
       open_balance_cents: openBalanceCents,
       open_invoice_count: openInvoices.length,
@@ -484,6 +507,69 @@ router.get('/projects/:slug/billing/summary', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('Stripe billing summary error:', err.message);
     res.status(502).json({ error: `Unable to load Stripe billing summary: ${err.message}` });
+  }
+});
+
+router.post('/projects/:slug/billing/subscriptions/checkout', requireAuth, requireAdmin, async (req, res) => {
+  const project = db.prepare('SELECT * FROM portal_projects WHERE slug = ?').get(req.params.slug);
+  if (!project) return res.status(404).json({ error: 'project not found' });
+  if (!isStripeConfigured()) {
+    return res.status(503).json({ error: 'Stripe is not configured on this server.' });
+  }
+
+  const planName = String(req.body?.plan_name || '').trim() || 'Monthly Website & Support';
+  const amountUsd = Number(req.body?.amount_usd);
+  const email = String(req.body?.email || '').trim();
+  if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
+    return res.status(400).json({ error: 'Monthly fee (USD) must be greater than 0.' });
+  }
+
+  const unitAmount = Math.round(amountUsd * 100);
+  try {
+    const stripe = getStripeClient();
+    const customerId = await ensureStripeCustomerForProject({ db, project, email });
+    const returnBase = (process.env.STRIPE_PORTAL_RETURN_URL || 'https://brivoson.com/portal').replace(/\/+$/, '');
+    const projectUrl = `${returnBase}/${encodeURIComponent(project.slug)}`;
+
+    const session = await stripe.checkout.sessions.create({
+      mode: 'subscription',
+      customer: customerId,
+      line_items: [
+        {
+          price_data: {
+            currency: 'usd',
+            unit_amount: unitAmount,
+            recurring: { interval: 'month' },
+            product_data: {
+              name: `${project.name} — ${planName}`,
+            },
+          },
+          quantity: 1,
+        },
+      ],
+      subscription_data: {
+        metadata: {
+          brivoson_project_slug: project.slug,
+          plan_name: planName,
+        },
+      },
+      metadata: {
+        brivoson_project_slug: project.slug,
+        plan_name: planName,
+      },
+      success_url: `${projectUrl}?billing=subscribed`,
+      cancel_url: `${projectUrl}?billing=canceled`,
+    });
+
+    res.status(201).json({
+      ok: true,
+      stripe_customer_id: customerId,
+      session_id: session.id,
+      url: session.url,
+    });
+  } catch (err) {
+    console.error('Stripe subscription checkout error:', err.message);
+    res.status(502).json({ error: `Stripe subscription link failed: ${err.message}` });
   }
 });
 

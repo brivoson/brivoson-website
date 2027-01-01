@@ -22,6 +22,7 @@ const createAdminDocumentsRouter = require('./routes/admin-documents');
 const createSignPublicRouter = require('./routes/sign-public');
 const createAdminChatbotsRouter = require('./routes/admin-chatbots');
 const createChatbotPublicRouter = require('./routes/chatbot-public');
+const { createStripeWebhookRouter } = require('./routes/stripe-webhook');
 
 const MAX_CHAT_LEN = 1500;
 const CONV_COOKIE = 'bv_chat_conv';
@@ -42,6 +43,7 @@ const VERSIONED_ASSETS = [
   'portal-admin-tasks.js',
   'portal-admin-documents.js',
   'portal-admin-chatbots.js',
+  'portal-admin-billing.js',
   'sign.js',
   'file-viewer.js',
   'verify.js',
@@ -165,6 +167,8 @@ function createApp(overrides = {}) {
 
   const app = express();
   app.set('trust proxy', 1);
+  // Stripe webhooks require the raw request body for signature verification (must be before express.json).
+  app.use('/api/webhooks/stripe', createStripeWebhookRouter());
   app.use(express.json({ limit: '2mb' }));
   app.use(cookieParser());
 
@@ -235,7 +239,19 @@ function createApp(overrides = {}) {
     fs.readFileSync(path.join(viewsDir, 'portal-admin-chatbots.html'), 'utf8'),
     assetHashes
   );
+  const portalAdminBillingHtml = injectAssetVersions(
+    fs.readFileSync(path.join(viewsDir, 'portal-admin-billing.html'), 'utf8'),
+    assetHashes
+  );
   const accountHtml = injectAssetVersions(fs.readFileSync(path.join(viewsDir, 'account.html'), 'utf8'), assetHashes);
+
+  app.get('/portal/admin/billing', (req, res) => {
+    const user = sessionUserFromReq(req);
+    if (!user) return res.redirect(302, `/login?next=${encodeURIComponent(req.originalUrl)}`);
+    if (user.role !== 'admin') return res.redirect(302, '/portal');
+    res.set('Cache-Control', 'no-cache, must-revalidate');
+    res.type('html').send(portalAdminBillingHtml);
+  });
 
   app.get(['/portal/admin/tasks', '/portal/admin/tasks/:key'], (req, res) => {
     const user = sessionUserFromReq(req);

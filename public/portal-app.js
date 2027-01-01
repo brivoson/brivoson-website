@@ -555,7 +555,94 @@ function selectProject(slug) {
   applyAdminChrome();
   loadAnalytics();
   loadProjectWiki();
+  loadBillingSummary();
   loadAiUsage();
+}
+
+function fmtCentsUsd(cents) {
+  return `$${(Number(cents || 0) / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+async function loadBillingSummary() {
+  if (!currentProject) return;
+  const tbody = $('#billing-invoices-table tbody');
+  const badge = $('#billing-status-badge');
+  const pmEl = $('#billing-pm-value');
+  const sumEl = $('#billing-invoices-summary');
+  const metaEl = $('#billing-invoices-meta');
+  const custMeta = $('#billing-customer-meta');
+  const connectBtn = $('#admin-connect-stripe-btn');
+  const invBtn = $('#admin-create-invoice-btn');
+
+  try {
+    const data = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/billing/summary`);
+    if (badge) {
+      badge.textContent = !data.configured ? 'Not Configured' : data.mode === 'test' ? 'Stripe Test' : 'Stripe Live';
+      badge.className = `badge ${data.configured ? 'badge-live' : 'badge-pending'}`;
+    }
+    if (custMeta) {
+      custMeta.textContent = data.stripe_customer_id
+        ? `Stripe Customer: ${data.stripe_customer_id}`
+        : 'Hosting, SSL, uptime monitoring & updates';
+    }
+    if (pmEl) pmEl.textContent = data.payment_method || 'Not on file yet';
+
+    const invs = Array.isArray(data.invoices) ? data.invoices : [];
+    if (sumEl) {
+      sumEl.textContent =
+        data.open_invoice_count > 0
+          ? `${fmtCentsUsd(data.open_balance_cents)} due (${data.open_invoice_count} open)`
+          : `${invs.length} invoice${invs.length === 1 ? '' : 's'} · $0.00 due`;
+    }
+    if (metaEl) {
+      metaEl.textContent =
+        data.open_invoice_count > 0
+          ? 'Click Pay Invoice below to pay securely via Stripe'
+          : 'All paid up · automatic invoice history & receipts';
+    }
+
+    const isAdminLive = me && me.role === 'admin' && !clientPreview;
+    if (connectBtn) connectBtn.classList.toggle('hidden', !isAdminLive || !data.configured || Boolean(data.stripe_customer_id));
+    if (invBtn) invBtn.classList.toggle('hidden', !isAdminLive || !data.configured);
+
+    if (!tbody) return;
+    if (!invs.length) {
+      tbody.innerHTML = `<tr><td colspan="6" class="muted">${
+        data.stripe_customer_id
+          ? 'No invoices yet for this project.'
+          : 'Billing profile not linked yet. Click "Open Stripe Billing Portal" or contact phil@brivoson.com.'
+      }</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = invs
+      .map((inv) => {
+        const dt = inv.created ? new Date(inv.created).toLocaleDateString('en-US') : '—';
+        const st = String(inv.status || 'draft');
+        const stClass = st === 'paid' ? 'badge-live' : st === 'open' ? 'badge-pending' : '';
+        const amt = fmtCentsUsd(st === 'paid' ? inv.amount_paid : inv.total || inv.amount_due);
+        const payBtn =
+          st === 'open' && inv.hosted_invoice_url
+            ? `<a href="${esc(inv.hosted_invoice_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">Pay Invoice ↗</a>`
+            : '';
+        const pdfBtn = inv.invoice_pdf
+          ? `<a href="${esc(inv.invoice_pdf)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">PDF ↗</a>`
+          : '';
+        return `<tr>
+          <td class="mono">${esc(inv.number)}</td>
+          <td>${esc(inv.description)}</td>
+          <td class="muted">${esc(dt)}</td>
+          <td><span class="badge ${stClass}">${esc(st.toUpperCase())}</span></td>
+          <td class="mono"><strong>${esc(amt)}</strong></td>
+          <td style="text-align:right;white-space:nowrap;display:flex;gap:6px;justify-content:flex-end;">${payBtn}${pdfBtn}</td>
+        </tr>`;
+      })
+      .join('');
+  } catch (err) {
+    if (pmEl) pmEl.textContent = 'Unavailable';
+    if (sumEl) sumEl.textContent = '—';
+    if (tbody) tbody.innerHTML = `<tr><td colspan="6" class="muted">${esc(err.message)}</td></tr>`;
+  }
 }
 
 async function loadAiUsage() {
@@ -628,17 +715,87 @@ $('#an-refresh').addEventListener('click', loadAnalytics);
 $('#stub-stripe-btn').addEventListener('click', async () => {
   if (!currentProject) return;
   const box = $('#billing-stub-msg');
+  const btn = $('#stub-stripe-btn');
+  btn.disabled = true;
   try {
     const res = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/billing/portal-session`, {
       method: 'POST',
     });
-    box.textContent = res.message || 'Stripe Billing Portal is coming soon.';
+    if (res.url) {
+      window.location.href = res.url;
+      return;
+    }
+    box.textContent = res.message || 'Stripe Billing Portal is not configured yet.';
     box.className = 'banner banner-info';
   } catch (err) {
     box.textContent = err.message;
     box.className = 'banner banner-err';
+  } finally {
+    btn.disabled = false;
   }
 });
+
+const billingRefreshBtn = $('#billing-refresh-btn');
+if (billingRefreshBtn) billingRefreshBtn.addEventListener('click', loadBillingSummary);
+
+const connectStripeBtn = $('#admin-connect-stripe-btn');
+if (connectStripeBtn) {
+  connectStripeBtn.addEventListener('click', async () => {
+    if (!currentProject) return;
+    const box = $('#billing-stub-msg');
+    const email = prompt(`Optional client billing email for ${currentProject.name} (leave blank to skip):`, '');
+    if (email === null) return;
+    connectStripeBtn.disabled = true;
+    try {
+      const res = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/billing/customer`, {
+        method: 'POST',
+        body: { email: email.trim() },
+      });
+      currentProject.stripe_customer_id = res.stripe_customer_id;
+      box.textContent = `Linked Stripe Customer ${res.stripe_customer_id} to ${currentProject.name}.`;
+      box.className = 'banner banner-ok';
+      await loadBillingSummary();
+    } catch (err) {
+      box.textContent = err.message;
+      box.className = 'banner banner-err';
+    } finally {
+      connectStripeBtn.disabled = false;
+    }
+  });
+}
+
+const createInvoiceBtn = $('#admin-create-invoice-btn');
+if (createInvoiceBtn) {
+  createInvoiceBtn.addEventListener('click', async () => {
+    if (!currentProject) return;
+    const box = $('#billing-stub-msg');
+    const description = prompt(`Invoice description for ${currentProject.name}:`, 'Website & Monthly Support');
+    if (!description || !description.trim()) return;
+    const rawAmt = prompt('Invoice amount in USD (e.g. 99.00):', '');
+    if (rawAmt === null) return;
+    const amountUsd = Number(rawAmt.trim());
+    if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
+      box.textContent = 'Please enter a valid USD amount greater than 0.';
+      box.className = 'banner banner-err';
+      return;
+    }
+    createInvoiceBtn.disabled = true;
+    try {
+      const res = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/billing/invoices`, {
+        method: 'POST',
+        body: { description: description.trim(), amount_usd: amountUsd, days_until_due: 15 },
+      });
+      box.textContent = `Created invoice ${res.invoice?.number || ''} (${fmtCentsUsd(res.invoice?.total)}). It is now ready to pay below!`;
+      box.className = 'banner banner-ok';
+      await loadBillingSummary();
+    } catch (err) {
+      box.textContent = err.message;
+      box.className = 'banner banner-err';
+    } finally {
+      createInvoiceBtn.disabled = false;
+    }
+  });
+}
 
 const stubTicketForm = $('#stub-ticket-form');
 if (stubTicketForm) {

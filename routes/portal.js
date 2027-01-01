@@ -2,6 +2,14 @@ const express = require('express');
 const { db } = require('../lib/db');
 const { requireAuth, requireAdmin, getUserProjects, canAccessProject } = require('../lib/auth');
 const { sha256Hex, generateSigningToken, isDocumentExpired } = require('../lib/documents');
+const {
+  isStripeConfigured,
+  getStripeMode,
+  getStripeClient,
+  formatInvoiceSummary,
+  formatPaymentMethodSummary,
+  ensureStripeCustomerForProject,
+} = require('../lib/stripeClient');
 
 const router = express.Router();
 
@@ -406,15 +414,201 @@ router.delete('/projects/:slug/wiki/:pageSlug', requireAuth, (req, res) => {
   res.status(204).end();
 });
 
-// --- Stubbed Billing (Stripe Customer Portal) ---
-router.post('/projects/:slug/billing/portal-session', requireAuth, (req, res) => {
+// --- Live Billing (Stripe Customer Portal & Invoices) ---
+router.get('/projects/:slug/billing/summary', requireAuth, async (req, res) => {
   const project = canAccessProject(req.user, req.params.slug);
   if (!project) return res.status(403).json({ error: 'you do not have access to this project' });
-  res.json({
-    stub: true,
-    status: 'coming_soon',
-    message: 'Stripe Billing Portal integration is coming soon. Contact phil@brivoson.com for billing or invoice requests in the meantime.',
-  });
+
+  const configured = isStripeConfigured();
+  const mode = getStripeMode();
+  const customerId = String(project.stripe_customer_id || '').trim();
+
+  if (!configured) {
+    return res.json({
+      configured: false,
+      mode,
+      stripe_customer_id: customerId,
+      plan_label: project.plan_label || 'Managed Website & Support',
+      payment_method: null,
+      invoices: [],
+      open_balance_cents: 0,
+      open_invoice_count: 0,
+    });
+  }
+
+  if (!customerId) {
+    return res.json({
+      configured: true,
+      mode,
+      stripe_customer_id: '',
+      plan_label: project.plan_label || 'Managed Website & Support',
+      payment_method: null,
+      invoices: [],
+      open_balance_cents: 0,
+      open_invoice_count: 0,
+    });
+  }
+
+  try {
+    const stripe = getStripeClient();
+    const [customer, invList, pmList] = await Promise.all([
+      stripe.customers.retrieve(customerId, { expand: ['invoice_settings.default_payment_method'] }),
+      stripe.invoices.list({ customer: customerId, limit: 25 }),
+      stripe.paymentMethods.list({ customer: customerId, limit: 3 }).catch(() => ({ data: [] })),
+    ]);
+
+    let defaultPm = null;
+    if (customer && !customer.deleted) {
+      const dpm = customer.invoice_settings?.default_payment_method;
+      if (dpm && typeof dpm === 'object') {
+        defaultPm = formatPaymentMethodSummary(dpm);
+      } else if (pmList.data && pmList.data.length > 0) {
+        defaultPm = formatPaymentMethodSummary(pmList.data[0]);
+      }
+    }
+
+    const invoices = (invList.data || []).map(formatInvoiceSummary).filter(Boolean);
+    const openInvoices = invoices.filter((i) => i.status === 'open');
+    const openBalanceCents = openInvoices.reduce((sum, i) => sum + Number(i.amount_due || 0), 0);
+
+    res.json({
+      configured: true,
+      mode,
+      stripe_customer_id: customerId,
+      plan_label: project.plan_label || 'Managed Website & Support',
+      payment_method: defaultPm,
+      invoices,
+      open_balance_cents: openBalanceCents,
+      open_invoice_count: openInvoices.length,
+    });
+  } catch (err) {
+    console.error('Stripe billing summary error:', err.message);
+    res.status(502).json({ error: `Unable to load Stripe billing summary: ${err.message}` });
+  }
+});
+
+router.post('/projects/:slug/billing/customer', requireAuth, requireAdmin, async (req, res) => {
+  const project = db.prepare('SELECT * FROM portal_projects WHERE slug = ?').get(req.params.slug);
+  if (!project) return res.status(404).json({ error: 'project not found' });
+  if (!isStripeConfigured()) {
+    return res.status(503).json({ error: 'Stripe is not configured on this server.' });
+  }
+  try {
+    const email = String(req.body?.email || '').trim();
+    const customerId = await ensureStripeCustomerForProject({ db, project, email });
+    res.json({ ok: true, stripe_customer_id: customerId });
+  } catch (err) {
+    console.error('Stripe create customer error:', err.message);
+    res.status(502).json({ error: `Stripe customer setup failed: ${err.message}` });
+  }
+});
+
+router.post('/projects/:slug/billing/invoices', requireAuth, requireAdmin, async (req, res) => {
+  const project = db.prepare('SELECT * FROM portal_projects WHERE slug = ?').get(req.params.slug);
+  if (!project) return res.status(404).json({ error: 'project not found' });
+  if (!isStripeConfigured()) {
+    return res.status(503).json({ error: 'Stripe is not configured on this server.' });
+  }
+
+  const description = String(req.body?.description || '').trim();
+  const amountUsd = Number(req.body?.amount_usd);
+  const daysUntilDue = Math.max(1, Math.min(90, Number(req.body?.days_until_due) || 15));
+  const sendEmail = req.body?.send_email !== false;
+
+  if (!description) return res.status(400).json({ error: 'Invoice description is required.' });
+  if (!Number.isFinite(amountUsd) || amountUsd <= 0) {
+    return res.status(400).json({ error: 'Amount (USD) must be greater than 0.' });
+  }
+
+  const amountCents = Math.round(amountUsd * 100);
+  try {
+    const stripe = getStripeClient();
+    const customerId = await ensureStripeCustomerForProject({ db, project, email: req.body?.email || '' });
+
+    const draft = await stripe.invoices.create({
+      customer: customerId,
+      collection_method: 'send_invoice',
+      days_until_due: daysUntilDue,
+      description,
+      auto_advance: true,
+      metadata: {
+        brivoson_project_slug: project.slug,
+        created_by: req.user.username,
+      },
+    });
+
+    await stripe.invoiceItems.create({
+      customer: customerId,
+      invoice: draft.id,
+      amount: amountCents,
+      currency: 'usd',
+      description,
+    });
+
+    const finalized = await stripe.invoices.finalizeInvoice(draft.id);
+    if (sendEmail && finalized.customer_email) {
+      await stripe.invoices.sendInvoice(finalized.id).catch((e) => {
+        console.warn('Stripe sendInvoice warning (invoice still finalized):', e.message);
+      });
+    }
+
+    res.status(201).json({
+      ok: true,
+      stripe_customer_id: customerId,
+      invoice: formatInvoiceSummary(finalized),
+    });
+  } catch (err) {
+    console.error('Stripe create invoice error:', err.message);
+    res.status(502).json({ error: `Stripe invoice creation failed: ${err.message}` });
+  }
+});
+
+router.post('/projects/:slug/billing/portal-session', requireAuth, async (req, res) => {
+  const project = canAccessProject(req.user, req.params.slug);
+  if (!project) return res.status(403).json({ error: 'you do not have access to this project' });
+
+  if (!isStripeConfigured()) {
+    return res.json({
+      stub: true,
+      status: 'coming_soon',
+      message: 'Stripe Billing Portal is not configured yet. Contact phil@brivoson.com for billing or invoice requests.',
+    });
+  }
+
+  try {
+    const stripe = getStripeClient();
+    let customerId = String(project.stripe_customer_id || '').trim();
+    if (!customerId) {
+      if (req.user.role === 'admin') {
+        customerId = await ensureStripeCustomerForProject({ db, project, email: req.user.email || '' });
+      } else {
+        return res.status(400).json({
+          error: 'Your Stripe billing profile is not linked yet. Contact phil@brivoson.com to activate billing for this project.',
+        });
+      }
+    }
+
+    const returnUrl =
+      (process.env.STRIPE_PORTAL_RETURN_URL || '').trim() ||
+      `https://brivoson.com/portal/${encodeURIComponent(project.slug)}`;
+
+    const session = await stripe.billingPortal.sessions.create({
+      customer: customerId,
+      return_url: returnUrl,
+    });
+
+    res.json({ url: session.url, stripe_customer_id: customerId });
+  } catch (err) {
+    console.error('Stripe portal session error:', err.message);
+    const msg = String(err.message || '');
+    if (/portal configuration/i.test(msg) || /No configuration provided/i.test(msg)) {
+      return res.status(502).json({
+        error:
+          'Stripe Customer Portal is not activated in your Stripe Dashboard yet. Activate it once at https://dashboard.stripe.com/settings/billing/portal and try again.',
+      });
+    }
+    res.status(502).json({ error: `Stripe Billing Portal error: ${msg}` });
+  }
 });
 
 // GET /api/portal/projects/:slug/ai-usage — customer-facing AI credit balance & per-bot monthly usage.

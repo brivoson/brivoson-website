@@ -167,8 +167,15 @@ function createContractStudioRouter() {
     if (!access.allowed) return res.status(403).json({ error: 'you do not have access to this contract' });
 
     const signers = db
-      .prepare('SELECT id, signer_key, name, email, role_label, sign_order, status, signed_at FROM document_signers WHERE document_id = ? ORDER BY sign_order ASC, id ASC')
-      .all(doc.id);
+      .prepare('SELECT id, signer_key, name, email, role_label, sign_order, status, signed_at, signed_name, signature_data, field_values_json FROM document_signers WHERE document_id = ? ORDER BY sign_order ASC, id ASC')
+      .all(doc.id)
+      .map((s) => {
+        let fieldValues = {};
+        try {
+          if (s.field_values_json) fieldValues = JSON.parse(s.field_values_json);
+        } catch {}
+        return { ...s, field_values: fieldValues };
+      });
     const comments = db
       .prepare('SELECT * FROM document_line_comments WHERE document_id = ? ORDER BY id ASC')
       .all(doc.id);

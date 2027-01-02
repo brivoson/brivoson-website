@@ -577,6 +577,9 @@ async function loadWorkRequests() {
   if (!listEl || !currentProject) return;
   const isAdminLive = me && me.role === 'admin' && !clientPreview;
   const previewQs = clientPreview ? '?preview=client' : '';
+  const openKeys = new Set(
+    Array.from(listEl.querySelectorAll('details.ticket-row[open]')).map((el) => el.dataset.ticketKey)
+  );
   try {
     const data = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/tickets${previewQs}`);
     const tickets = Array.isArray(data.tickets) ? data.tickets : [];
@@ -585,82 +588,100 @@ async function loadWorkRequests() {
       return;
     }
 
-    listEl.innerHTML = tickets
+    listEl.innerHTML = `<div class="ticket-list">${tickets
       .map((t) => {
         const st = prettyTaskStatus(t.status);
         const updated = t.updated_at ? new Date(t.updated_at + 'Z').toLocaleDateString('en-US') : '';
+        const contractCount = Array.isArray(t.contracts) ? t.contracts.length : 0;
+        const noteCount = Array.isArray(t.notes) ? t.notes.length : 0;
+        const metaParts = [];
+        if (contractCount) metaParts.push(`${contractCount} contract${contractCount === 1 ? '' : 's'}`);
+        if (noteCount) metaParts.push(`${noteCount} update${noteCount === 1 ? '' : 's'}`);
+        if (updated) metaParts.push(`Updated ${updated}`);
+
         const descHtml = t.description
-          ? `<div class="wiki-rendered" style="margin-top:12px;font-size:0.92rem;">${
+          ? `<div class="wiki-body ticket-detail-body">${
               window.marked && window.DOMPurify
                 ? window.DOMPurify.sanitize(window.marked.parse(t.description))
                 : `<p style="white-space:pre-wrap;margin:0;">${esc(t.description)}</p>`
             }</div>`
-          : '';
-        const contractsHtml =
-          Array.isArray(t.contracts) && t.contracts.length
-            ? `<div style="margin-top:12px;display:flex;flex-direction:column;gap:8px;">${t.contracts
-                .map((c) => {
-                  const cLabel =
-                    c.status === 'completed'
-                      ? `Signed Contract: ${c.doc_key}`
-                      : c.status === 'pending'
-                        ? `Contract Awaiting Signature: ${c.doc_key}`
-                        : `Contract Draft: ${c.doc_key}`;
-                  const studioUrl = `/contracts/${encodeURIComponent(c.doc_key)}`;
-                  const pdfUrl = `/api/portal/projects/${encodeURIComponent(currentProject.slug)}/contracts/${c.id}/pdf`;
-                  const visBtn = isAdminLive
-                    ? `<button type="button" class="btn btn-sm" data-toggle-contract-vis="${c.id}" data-next-vis="${c.client_visible ? '0' : '1'}">${
-                        c.client_visible ? 'Visible to Client (Click to Hide)' : 'Hidden from Client (Click to Show)'
-                      }</button>
-                      <a href="/portal/admin/documents/${encodeURIComponent(c.doc_key)}" class="btn btn-sm">Signers &amp; Send →</a>`
-                    : '';
-                  const hiddenPill = isAdminLive && !c.client_visible ? '<span class="badge">Hidden</span>' : '';
-                  return `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;border:1px solid var(--border,rgba(148,163,184,0.28));background:rgba(148,163,184,0.06);">
+          : '<p class="muted" style="margin:0;font-size:0.88rem;">No additional details provided.</p>';
+
+        const contractsHtml = contractCount
+          ? `<div class="ticket-detail-contracts">${t.contracts
+              .map((c) => {
+                const cLabel =
+                  c.status === 'completed'
+                    ? `Signed Contract: ${c.doc_key}`
+                    : c.status === 'pending'
+                      ? `Contract Awaiting Signature: ${c.doc_key}`
+                      : `Contract Draft: ${c.doc_key}`;
+                const studioUrl = `/contracts/${encodeURIComponent(c.doc_key)}`;
+                const pdfUrl = `/api/portal/projects/${encodeURIComponent(currentProject.slug)}/contracts/${c.id}/pdf`;
+                const visBtn = isAdminLive
+                  ? `<button type="button" class="btn btn-sm" data-toggle-contract-vis="${c.id}" data-next-vis="${c.client_visible ? '0' : '1'}">${
+                      c.client_visible ? 'Visible to Client (Click to Hide)' : 'Hidden from Client (Click to Show)'
+                    }</button>
+                    <a href="/portal/admin/documents/${encodeURIComponent(c.doc_key)}" class="btn btn-sm">Signers &amp; Send →</a>`
+                  : '';
+                const hiddenPill = isAdminLive && !c.client_visible ? '<span class="badge">Hidden</span>' : '';
+                return `<div class="billing-contract-row">
+                  <div class="billing-contract-info">
                     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                      <span class="badge ${c.status === 'completed' ? 'badge-live' : 'badge-pending'}">${esc(cLabel)}</span>
+                      <span class="badge ${c.status === 'completed' ? 'badge-active' : 'badge-pending'}">${esc(cLabel)}</span>
                       ${hiddenPill}
                       <span style="font-size:0.88rem;font-weight:600;">${esc(c.title)}</span>
                     </div>
-                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                      <a href="${esc(studioUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">Open Contract ↗</a>
-                      <a href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">PDF ↗</a>
-                      ${visBtn}
-                    </div>
-                  </div>`;
-                })
-                .join('')}</div>`
-            : '';
-        const notesHtml =
-          Array.isArray(t.notes) && t.notes.length
-            ? `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border,rgba(148,163,184,0.22));">
-                <div class="kpi-label" style="margin-bottom:6px;">Updates</div>
-                ${t.notes
-                  .map(
-                    (n) =>
-                      `<div style="font-size:0.86rem;margin-bottom:6px;"><strong>${esc(n.author)}</strong> <span class="muted">(${esc(
-                        n.created_at ? new Date(n.created_at + 'Z').toLocaleDateString('en-US') : ''
-                      )}):</span> ${esc(n.body)}</div>`
-                  )
-                  .join('')}
-              </div>`
-            : '';
-        return `<div class="stub-tile" style="margin-bottom:12px;display:block;">
-          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-            <div>
-              <span class="mono muted" style="font-size:0.78rem;">${esc(t.task_key.toUpperCase())}</span>
-              <strong style="display:block;font-size:1.02rem;margin-top:2px;">${esc(t.title)}</strong>
+                  </div>
+                  <div class="billing-contract-actions" style="flex-wrap:wrap;">
+                    <a href="${esc(studioUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">Open Contract ↗</a>
+                    <a href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">PDF ↗</a>
+                    ${visBtn}
+                  </div>
+                </div>`;
+              })
+              .join('')}</div>`
+          : '';
+
+        const notesHtml = noteCount
+          ? `<div class="ticket-detail-notes">
+              <div class="kpi-label" style="margin-bottom:6px;">Updates</div>
+              ${t.notes
+                .map(
+                  (n) =>
+                    `<div style="font-size:0.86rem;margin-bottom:6px;"><strong>${esc(n.author)}</strong> <span class="muted">(${esc(
+                      n.created_at ? new Date(n.created_at + 'Z').toLocaleDateString('en-US') : ''
+                    )}):</span> ${esc(n.body)}</div>`
+                )
+                .join('')}
+            </div>`
+          : '';
+
+        const isOpen = openKeys.has(t.task_key);
+        return `<details class="ticket-row" data-ticket-key="${esc(t.task_key)}"${isOpen ? ' open' : ''}>
+          <summary class="ticket-row-summary">
+            <div class="ticket-row-left">
+              <svg class="ticket-row-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+              <div class="ticket-row-titles">
+                <div class="ticket-row-title-line">
+                  <span class="ticket-row-key">${esc(t.task_key.toUpperCase())}</span>
+                  <strong class="ticket-row-title">${esc(t.title)}</strong>
+                </div>
+                ${metaParts.length ? `<div class="ticket-row-sub muted">${esc(metaParts.join(' · '))}</div>` : ''}
+              </div>
             </div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div class="ticket-row-right">
               <span class="badge ${st.cls}">${esc(st.label)}</span>
-              ${updated ? `<span class="muted" style="font-size:0.78rem;">Updated ${esc(updated)}</span>` : ''}
             </div>
+          </summary>
+          <div class="ticket-row-body">
+            ${contractsHtml}
+            ${descHtml}
+            ${notesHtml}
           </div>
-          ${contractsHtml}
-          ${descHtml}
-          ${notesHtml}
-        </div>`;
+        </details>`;
       })
-      .join('');
+      .join('')}</div>`;
   } catch (err) {
     listEl.innerHTML = `<p class="muted">${esc(err.message)}</p>`;
   }

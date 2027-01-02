@@ -1,11 +1,16 @@
 'use strict';
 
 // Runs synchronously in <head> before CSS paints to prevent light/dark flash,
-// and binds all [data-theme-toggle] buttons across public, portal, and admin pages.
+// and binds all [data-theme-toggle] buttons across portal and admin pages.
+// Public-facing pages set data-theme-lock="light" on <html> to stay in light mode
+// without overwriting the user's saved portal theme preference.
 (function () {
   var STORAGE_KEY = 'bv_theme';
+  var rawLock = document.documentElement.dataset.themeLock;
+  var LOCKED_THEME = rawLock === 'light' || rawLock === 'dark' ? rawLock : '';
 
   function detectTheme() {
+    if (LOCKED_THEME) return LOCKED_THEME;
     try {
       var saved = localStorage.getItem(STORAGE_KEY);
       if (saved === 'dark' || saved === 'light') return saved;
@@ -17,7 +22,7 @@
   }
 
   function applyTheme(theme) {
-    var next = theme === 'dark' ? 'dark' : 'light';
+    var next = LOCKED_THEME || (theme === 'dark' ? 'dark' : 'light');
     document.documentElement.dataset.theme = next;
     return next;
   }
@@ -70,6 +75,7 @@
   }
 
   function setTheme(theme) {
+    if (LOCKED_THEME) return;
     var next = applyTheme(theme);
     try {
       localStorage.setItem(STORAGE_KEY, next);
@@ -78,6 +84,7 @@
   }
 
   function toggleTheme() {
+    if (LOCKED_THEME) return;
     setTheme(getTheme() === 'dark' ? 'light' : 'dark');
   }
 

@@ -1082,6 +1082,127 @@ table.data-table th {
   border-top: 1px solid var(--border);
 }
 
+/* Collapsible Client Work Request List */
+.ticket-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ticket-row {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+  overflow: hidden;
+  transition: border-color 0.14s ease;
+}
+.ticket-row[open] {
+  border-color: var(--accent);
+}
+.ticket-row-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 13px 15px;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+  transition: background 0.12s ease;
+}
+.ticket-row-summary::-webkit-details-marker {
+  display: none;
+}
+.ticket-row-summary:hover {
+  background: var(--surface-alt);
+}
+.ticket-row-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+.ticket-row-chevron {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: var(--muted);
+  transition: transform 0.16s ease, color 0.12s ease;
+}
+.ticket-row[open] > .ticket-row-summary .ticket-row-chevron {
+  transform: rotate(90deg);
+  color: var(--accent);
+}
+.ticket-row-titles {
+  min-width: 0;
+  flex: 1;
+}
+.ticket-row-title-line {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ticket-row-key {
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.ticket-row-title {
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.35;
+}
+.ticket-row-sub {
+  font-size: 0.79rem;
+  margin-top: 3px;
+}
+.ticket-row-right {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ticket-row-body {
+  padding: 16px 18px 18px 40px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.ticket-detail-contracts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.ticket-detail-body {
+  font-size: 0.92rem;
+}
+.ticket-detail-body h1,
+.ticket-detail-body h2 {
+  font-size: 1.15rem;
+  margin: 14px 0 8px;
+}
+.ticket-detail-body h3 {
+  font-size: 1rem;
+  margin: 12px 0 6px;
+}
+.ticket-detail-notes {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+@media (max-width: 640px) {
+  .ticket-row-summary {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .ticket-row-body {
+    padding: 14px;
+  }
+}
+
 .portal-wiki-grid {
   display: grid;
   grid-template-columns: 250px minmax(0, 1fr);

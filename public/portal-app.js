@@ -556,6 +556,7 @@ function selectProject(slug) {
   loadAnalytics();
   loadProjectWiki();
   loadBillingSummary();
+  loadProjectContracts();
   loadWorkRequests();
   loadAiUsage();
 }
@@ -672,42 +673,25 @@ function fmtCentsUsd(cents) {
 async function loadBillingSummary() {
   if (!currentProject) return;
   const tbody = $('#billing-invoices-table tbody');
-  const badge = $('#billing-status-badge');
   const pmEl = $('#billing-pm-value');
   const sumEl = $('#billing-invoices-summary');
-  const metaEl = $('#billing-invoices-meta');
-  const custMeta = $('#billing-customer-meta');
   const manageLink = $('#admin-manage-billing-link');
 
   try {
     const data = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/billing/summary`);
-    if (badge) {
-      badge.textContent = !data.configured ? 'Not Configured' : data.mode === 'test' ? 'Stripe Test' : 'Stripe Live';
-      badge.className = `badge ${data.configured ? 'badge-live' : 'badge-pending'}`;
-    }
     const activeSub = (data.subscriptions || []).find((s) => s.status === 'active' || s.status === 'trialing');
     if (activeSub) {
       $('#billing-plan-name').textContent = `${activeSub.plan_name} (${fmtCentsUsd(activeSub.amount_cents)}/${activeSub.interval || 'mo'})`;
     }
-    if (custMeta) {
-      custMeta.textContent = data.stripe_customer_id
-        ? `Stripe Customer: ${data.stripe_customer_id}`
-        : 'Hosting, SSL, uptime monitoring & updates';
-    }
-    if (pmEl) pmEl.textContent = data.payment_method || 'Not on file yet';
+    if (pmEl) pmEl.textContent = data.payment_method || 'Not on file';
 
     const invs = Array.isArray(data.invoices) ? data.invoices : [];
     if (sumEl) {
       sumEl.textContent =
         data.open_invoice_count > 0
-          ? `${fmtCentsUsd(data.open_balance_cents)} due (${data.open_invoice_count} open)`
-          : `${invs.length} invoice${invs.length === 1 ? '' : 's'} · $0.00 due`;
-    }
-    if (metaEl) {
-      metaEl.textContent =
-        data.open_invoice_count > 0
-          ? 'Click Pay Invoice below to pay securely via Stripe'
-          : 'All paid up · automatic invoice history & receipts';
+          ? `${fmtCentsUsd(data.open_balance_cents)} (${data.open_invoice_count} open)`
+          : '$0.00';
+      sumEl.classList.toggle('is-due', data.open_invoice_count > 0);
     }
 
     const isAdminLive = me && me.role === 'admin' && !clientPreview;
@@ -718,11 +702,7 @@ async function loadBillingSummary() {
 
     if (!tbody) return;
     if (!invs.length) {
-      tbody.innerHTML = `<tr><td colspan="6" class="muted">${
-        data.stripe_customer_id
-          ? 'No invoices yet for this project.'
-          : 'Billing profile not linked yet. Click "Open Stripe Billing Portal" or contact phil@brivoson.com.'
-      }</td></tr>`;
+      tbody.innerHTML = '<tr><td colspan="6" class="muted">No invoices yet.</td></tr>';
       return;
     }
 
@@ -730,11 +710,11 @@ async function loadBillingSummary() {
       .map((inv) => {
         const dt = inv.created ? new Date(inv.created).toLocaleDateString('en-US') : '—';
         const st = String(inv.status || 'draft');
-        const stClass = st === 'paid' ? 'badge-live' : st === 'open' ? 'badge-pending' : '';
+        const stClass = st === 'paid' ? 'badge-active' : st === 'open' ? 'badge-pending' : '';
         const amt = fmtCentsUsd(st === 'paid' ? inv.amount_paid : inv.total || inv.amount_due);
         const payBtn =
           st === 'open' && inv.hosted_invoice_url
-            ? `<a href="${esc(inv.hosted_invoice_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">Pay Invoice ↗</a>`
+            ? `<a href="${esc(inv.hosted_invoice_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">Pay ↗</a>`
             : '';
         const pdfUrl = inv.id
           ? `/api/portal/projects/${encodeURIComponent(currentProject.slug)}/billing/invoices/${encodeURIComponent(inv.id)}/pdf`
@@ -759,6 +739,59 @@ async function loadBillingSummary() {
   }
 }
 
+async function loadProjectContracts() {
+  const listEl = $('#billing-contracts-list');
+  const countEl = $('#billing-contracts-count');
+  if (!listEl || !currentProject) return;
+  try {
+    const data = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/contracts`);
+    const contracts = Array.isArray(data.contracts) ? data.contracts : [];
+    if (countEl) {
+      countEl.textContent = String(contracts.length);
+      countEl.classList.toggle('hidden', contracts.length === 0);
+    }
+    if (!contracts.length) {
+      listEl.innerHTML = '<p class="muted" style="margin:0;font-size:0.9rem;">No contracts for this project yet.</p>';
+      return;
+    }
+
+    listEl.innerHTML = contracts
+      .map((c) => {
+        const isSigned = c.status === 'completed';
+        const isPending = c.status === 'pending';
+        const statusLabel = isSigned ? 'Signed' : isPending ? 'Awaiting Signature' : 'Draft';
+        const badgeCls = isSigned ? 'badge-active' : isPending ? 'badge-pending' : 'badge-customer';
+        const rawDate = c.completed_at || c.sent_at || c.updated_at || c.created_at;
+        const dateLabel = rawDate
+          ? `${isSigned ? 'Signed' : isPending ? 'Sent' : 'Updated'} ${new Date(String(rawDate).replace(' ', 'T') + 'Z').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`
+          : '';
+        const openUrl = `/contracts/${encodeURIComponent(c.doc_key)}`;
+        const pdfUrl = `/api/portal/projects/${encodeURIComponent(currentProject.slug)}/contracts/${c.id}/pdf`;
+        const primaryLabel = isPending ? 'Review & Sign ↗' : 'View ↗';
+
+        return `<div class="billing-contract-row">
+          <div class="billing-contract-info">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <strong style="font-size:0.94rem;">${esc(c.title)}</strong>
+              <span class="badge ${badgeCls}">${esc(statusLabel)}</span>
+            </div>
+            <div class="muted" style="font-size:0.8rem;margin-top:2px;">
+              <span class="mono">${esc(c.doc_key)}</span>${dateLabel ? ` · ${esc(dateLabel)}` : ''}
+            </div>
+          </div>
+          <div class="billing-contract-actions">
+            <a href="${esc(openUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm ${isPending ? 'btn-primary' : ''}">${primaryLabel}</a>
+            <a href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">PDF ↗</a>
+          </div>
+        </div>`;
+      })
+      .join('');
+  } catch (err) {
+    if (countEl) countEl.classList.add('hidden');
+    listEl.innerHTML = `<p class="muted" style="margin:0;font-size:0.9rem;">${esc(err.message)}</p>`;
+  }
+}
+
 async function loadAiUsage() {
   const card = $('#ai-credits-card');
   if (!card || !currentProject) return;
@@ -770,11 +803,30 @@ async function loadAiUsage() {
     }
     const a = data.account;
     const fmt = (n) => Number(n || 0).toLocaleString('en-US');
+    const allowance = Number(a.monthly_credit_allowance || 0);
+    const remaining = Number(a.monthly_credits_remaining || 0);
+    const pctRemaining = allowance > 0 ? Math.max(0, Math.min(100, Math.round((remaining / allowance) * 100))) : 0;
+
     $('#ai-tier-badge').textContent = `${String(a.tier || 'pro').toUpperCase()} PLAN`;
-    $('#ai-monthly-remaining').textContent = `${fmt(a.monthly_credits_remaining)} cr`;
-    $('#ai-monthly-meta').textContent = `${fmt(a.monthly_credits_used)} used of ${fmt(a.monthly_credit_allowance)} monthly credits`;
-    $('#ai-topup-balance').textContent = `${fmt(a.topup_credits_balance)} cr`;
-    $('#ai-billing-status').textContent = String(a.billing_status || 'active').replace(/_/g, ' ').toUpperCase();
+    $('#ai-monthly-remaining').textContent = `${fmt(remaining)}`;
+    $('#ai-monthly-meta').textContent = `of ${fmt(allowance)} monthly credits remaining`;
+
+    const fill = $('#ai-progress-fill');
+    if (fill) fill.style.width = `${pctRemaining}%`;
+
+    const topupEl = $('#ai-topup-inline');
+    if (topupEl) {
+      const topup = Number(a.topup_credits_balance || 0);
+      topupEl.textContent = `+ ${fmt(topup)} top-up credits`;
+      topupEl.classList.toggle('hidden', topup <= 0);
+    }
+
+    const statusPill = $('#ai-status-pill');
+    if (statusPill) {
+      const isPaused = a.billing_status && a.billing_status !== 'active';
+      statusPill.textContent = String(a.billing_status || '').replace(/_/g, ' ');
+      statusPill.classList.toggle('hidden', !isPaused);
+    }
 
     const tierSel = $('#ai-plan-tier-select');
     const limInp = $('#ai-plan-limit-input');
@@ -787,17 +839,15 @@ async function loadAiUsage() {
 
     const botsWrap = $('#ai-bots-breakdown');
     if (Array.isArray(data.bots) && data.bots.length) {
-      botsWrap.innerHTML =
-        '<div class="kpi-label" style="margin-bottom:6px;">Active Assistants This Month</div>' +
-        data.bots
-          .map(
-            (b) =>
-              `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--border,rgba(148,163,184,0.2));font-size:0.88rem;">
-                <span><strong>${esc(b.name)}</strong> <span class="muted">(${esc(b.model_id)})</span></span>
-                <span class="muted">${fmt(b.month_credits)} cr · ${fmt(b.month_messages)} msgs</span>
-              </div>`
-          )
-          .join('');
+      botsWrap.innerHTML = data.bots
+        .map(
+          (b) =>
+            `<div class="ai-bot-row">
+              <span style="font-weight:500;">${esc(b.name)}</span>
+              <span class="muted" style="font-size:0.84rem;">${fmt(b.month_credits)} cr · ${fmt(b.month_messages)} msgs</span>
+            </div>`
+        )
+        .join('');
     } else {
       botsWrap.innerHTML = '';
     }
@@ -862,8 +912,16 @@ $('#stub-stripe-btn').addEventListener('click', async () => {
   }
 });
 
-const billingRefreshBtn = $('#billing-refresh-btn');
-if (billingRefreshBtn) billingRefreshBtn.addEventListener('click', loadBillingSummary);
+const aiAdjustBtn = $('#ai-adjust-toggle-btn');
+if (aiAdjustBtn) {
+  aiAdjustBtn.addEventListener('click', () => {
+    const drawer = $('#ai-plan-drawer');
+    if (!drawer) return;
+    const isHidden = drawer.classList.toggle('hidden');
+    aiAdjustBtn.setAttribute('aria-expanded', isHidden ? 'false' : 'true');
+    aiAdjustBtn.textContent = isHidden ? 'Adjust Plan' : 'Hide Settings';
+  });
+}
 
 const aiTierSel = $('#ai-plan-tier-select');
 if (aiTierSel) {

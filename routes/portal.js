@@ -940,6 +940,32 @@ router.get('/projects/:slug/tickets', requireAuth, (req, res) => {
   res.json({ tickets: hydrated });
 });
 
+// GET /api/portal/projects/:slug/contracts — non-voided, customer-visible contracts linked to this project.
+router.get('/projects/:slug/contracts', requireAuth, (req, res) => {
+  const project = canAccessProject(req.user, req.params.slug);
+  if (!project) return res.status(403).json({ error: 'you do not have access to this project' });
+
+  const contracts = db
+    .prepare(
+      `SELECT d.id, d.doc_key, d.title, d.status, d.source_task_key,
+              d.sent_at, d.completed_at, d.updated_at, d.created_at
+       FROM documents d
+       JOIN tasks t ON LOWER(t.task_key) = LOWER(d.source_task_key)
+       WHERE t.project_slug = ?
+         AND t.deleted_at IS NULL
+         AND d.status != 'voided'
+         AND d.client_visible = 1
+       ORDER BY CASE d.status
+         WHEN 'pending' THEN 1
+         WHEN 'completed' THEN 2
+         ELSE 3
+       END, d.id DESC`
+    )
+    .all(project.slug);
+
+  res.json({ contracts });
+});
+
 router.patch('/projects/:slug/contracts/:docId/visibility', requireAuth, requireAdmin, (req, res) => {
   const docId = Number(req.params.docId);
   if (!Number.isInteger(docId) || docId <= 0) return res.status(400).json({ error: 'invalid document id' });
@@ -963,7 +989,7 @@ router.get('/projects/:slug/contracts/:docId/pdf', requireAuth, async (req, res)
   if (!doc) return res.status(404).json({ error: 'contract not found' });
 
   const linkedTask = db
-    .prepare('SELECT id FROM tasks WHERE LOWER(task_key) = LOWER(?) AND project_slug = ? AND client_visible = 1 AND deleted_at IS NULL')
+    .prepare('SELECT id FROM tasks WHERE LOWER(task_key) = LOWER(?) AND project_slug = ? AND deleted_at IS NULL')
     .get(doc.source_task_key || '', project.slug);
   if (!linkedTask) return res.status(403).json({ error: 'you do not have access to this contract' });
 

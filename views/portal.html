@@ -262,101 +262,96 @@
 
       <!-- TAB 3: BILLING -->
       <section id="tab-billing" class="portal-panel hidden">
+        <!-- Billing & Invoices -->
         <div class="card">
-          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;">
-            <div>
-              <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;">
-                <h2 style="margin:0;">Billing</h2>
-                <span id="billing-status-badge" class="badge badge-live">Stripe Live</span>
-              </div>
-              <p class="muted" style="margin:0;max-width:640px;">
-                View and pay project invoices, download PDF receipts, and manage saved payment methods securely through Stripe.
-              </p>
-            </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <a id="admin-manage-billing-link" href="/portal/admin/billing" class="btn hidden" data-admin-only="1">Manage Billing &amp; Invoices →</a>
-              <button type="button" id="stub-stripe-btn" class="btn btn-primary">Open Stripe Billing Portal ↗</button>
+          <div class="billing-card-head">
+            <h2 style="margin:0;">Billing &amp; Invoices</h2>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <a id="admin-manage-billing-link" href="/portal/admin/billing" class="btn btn-sm hidden" data-admin-only="1">Manage Billing →</a>
+              <button type="button" id="stub-stripe-btn" class="btn btn-sm btn-primary">Stripe Billing Portal ↗</button>
             </div>
           </div>
 
-          <div id="billing-stub-msg" class="banner banner-info hidden" style="margin-top:16px;margin-bottom:0;"></div>
+          <div id="billing-stub-msg" class="banner banner-info hidden" style="margin-top:14px;margin-bottom:0;"></div>
 
-          <div class="card-grid" style="margin-top:20px;">
-            <div class="stub-tile">
-              <div class="kpi-label">Current Plan</div>
-              <strong id="billing-plan-name" style="font-size:1.05rem;">Managed Website &amp; Support</strong>
-              <span id="billing-customer-meta" class="muted" style="font-size:0.84rem;">Hosting, SSL, uptime monitoring &amp; updates</span>
+          <div class="billing-summary-strip">
+            <div class="billing-stat">
+              <span class="billing-stat-label">Plan</span>
+              <strong id="billing-plan-name" class="billing-stat-value">Managed Website &amp; Support</strong>
             </div>
-            <div class="stub-tile">
-              <div class="kpi-label">Payment Method</div>
-              <strong id="billing-pm-value" style="font-size:1.05rem;">Loading…</strong>
-              <span class="muted" style="font-size:0.84rem;">Card &amp; ACH via Stripe Checkout / Portal</span>
+            <div class="billing-stat">
+              <span class="billing-stat-label">Balance Due</span>
+              <strong id="billing-invoices-summary" class="billing-stat-value">$0.00</strong>
             </div>
-            <div class="stub-tile">
-              <div class="kpi-label">Invoices &amp; Open Balance</div>
-              <strong id="billing-invoices-summary" style="font-size:1.05rem;">Loading…</strong>
-              <span id="billing-invoices-meta" class="muted" style="font-size:0.84rem;">Automatic invoice history &amp; downloads</span>
+            <div class="billing-stat">
+              <span class="billing-stat-label">Payment Method</span>
+              <strong id="billing-pm-value" class="billing-stat-value">Loading…</strong>
             </div>
           </div>
 
-          <div style="margin-top:20px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
-              <h3 style="margin:0;font-size:0.95rem;">Invoices &amp; Receipts</h3>
-              <button type="button" id="billing-refresh-btn" class="btn btn-sm">Refresh</button>
-            </div>
-            <div class="table-wrap">
-              <table class="data-table" id="billing-invoices-table">
-                <thead>
-                  <tr>
-                    <th>Invoice</th>
-                    <th>Description</th>
-                    <th>Date</th>
-                    <th>Status</th>
-                    <th>Amount</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr><td colspan="6" class="muted">Loading invoices…</td></tr>
-                </tbody>
-              </table>
-            </div>
+          <div class="table-wrap" style="margin-top:16px;">
+            <table class="data-table" id="billing-invoices-table">
+              <thead>
+                <tr>
+                  <th>Invoice</th>
+                  <th>Description</th>
+                  <th>Date</th>
+                  <th>Status</th>
+                  <th>Amount</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td colspan="6" class="muted">Loading invoices…</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
 
-        <div id="ai-credits-card" class="card hidden" style="margin-top:18px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
-            <div>
-              <h2 style="margin:0 0 2px;">AI Chatbot Credits &amp; Usage</h2>
-              <p class="muted" style="margin:0;font-size:0.84rem;">Live monthly allowance and non-expiring top-up balance across your AI assistants.</p>
-            </div>
-            <span id="ai-tier-badge" class="badge badge-admin"></span>
-          </div>
-          <div class="card-grid">
-            <div class="stub-tile">
-              <div class="kpi-label">Monthly Credits Remaining</div>
-              <strong id="ai-monthly-remaining" style="font-size:1.15rem;">—</strong>
-              <span id="ai-monthly-meta" class="muted" style="font-size:0.82rem;"></span>
-            </div>
-            <div class="stub-tile">
-              <div class="kpi-label">Top-Up Credit Reserve</div>
-              <strong id="ai-topup-balance" style="font-size:1.15rem;">—</strong>
-              <span class="muted" style="font-size:0.82rem;">Never expires · used after monthly pool</span>
-            </div>
-            <div class="stub-tile">
-              <div class="kpi-label">Account Status</div>
-              <strong id="ai-billing-status" style="font-size:1.15rem;">—</strong>
-              <span class="muted" style="font-size:0.82rem;">Need more credits? Email phil@brivoson.com</span>
+        <!-- Project Contracts (customer-visible, non-voided only) -->
+        <div id="billing-contracts-card" class="card">
+          <div class="billing-card-head" style="margin-bottom:12px;">
+            <div style="display:flex;align-items:center;gap:8px;">
+              <h2 style="margin:0;">Contracts</h2>
+              <span id="billing-contracts-count" class="wiki-count-pill hidden">0</span>
             </div>
           </div>
-          <div id="ai-bots-breakdown" style="margin-top:14px;"></div>
+          <div id="billing-contracts-list" class="billing-contracts-list">
+            <p class="muted" style="margin:0;font-size:0.9rem;">Loading contracts…</p>
+          </div>
+        </div>
 
-          <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--border,rgba(148,163,184,0.24));">
-            <h3 style="margin:0 0 8px;font-size:0.92rem;">Adjust AI Plan &amp; Monthly Credit Limit</h3>
-            <div id="ai-plan-msg" class="banner hidden" style="margin-bottom:10px;"></div>
-            <form id="ai-plan-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end;">
+        <!-- AI Credits (compact, only shown when project has AI assistants) -->
+        <div id="ai-credits-card" class="card hidden">
+          <div class="billing-card-head">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <h2 style="margin:0;">AI Credits</h2>
+              <span id="ai-tier-badge" class="badge badge-admin"></span>
+              <span id="ai-status-pill" class="badge badge-pending hidden">Paused</span>
+            </div>
+            <button type="button" id="ai-adjust-toggle-btn" class="btn btn-sm" aria-expanded="false">Adjust Plan</button>
+          </div>
+
+          <div class="ai-usage-summary">
+            <div class="ai-usage-row">
               <div>
-                <label for="ai-plan-tier-select" style="display:block;font-size:0.8rem;font-weight:600;margin-bottom:4px;">AI Plan Tier</label>
+                <strong id="ai-monthly-remaining" class="ai-usage-big">—</strong>
+                <span id="ai-monthly-meta" class="muted" style="font-size:0.88rem;margin-left:6px;"></span>
+              </div>
+              <span id="ai-topup-inline" class="muted hidden" style="font-size:0.84rem;"></span>
+            </div>
+            <div class="ai-progress-track" aria-hidden="true">
+              <div id="ai-progress-fill" class="ai-progress-fill" style="width:0%;"></div>
+            </div>
+          </div>
+
+          <div id="ai-bots-breakdown" class="ai-bots-list"></div>
+
+          <div id="ai-plan-drawer" class="ai-plan-drawer hidden">
+            <div id="ai-plan-msg" class="banner hidden" style="margin-bottom:10px;"></div>
+            <form id="ai-plan-form" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;align-items:end;">
+              <div>
+                <label for="ai-plan-tier-select" style="display:block;font-size:0.8rem;font-weight:600;margin-bottom:4px;">Plan Tier</label>
                 <select id="ai-plan-tier-select" style="width:100%;">
                   <option value="starter">Starter — $49/mo (4,900 cr)</option>
                   <option value="pro">Pro — $99/mo (10,000 cr)</option>
@@ -369,14 +364,14 @@
                 <input type="number" id="ai-plan-limit-input" min="100" max="200000" step="100" style="width:100%;" />
               </div>
               <div>
-                <label for="ai-plan-status-select" style="display:block;font-size:0.8rem;font-weight:600;margin-bottom:4px;">AI Status</label>
+                <label for="ai-plan-status-select" style="display:block;font-size:0.8rem;font-weight:600;margin-bottom:4px;">Status</label>
                 <select id="ai-plan-status-select" style="width:100%;">
                   <option value="active">Active</option>
-                  <option value="paused">Paused (Stop AI Usage)</option>
+                  <option value="paused">Paused</option>
                 </select>
               </div>
               <div>
-                <button type="submit" id="ai-plan-save-btn" class="btn btn-primary" style="width:100%;">Save AI Settings</button>
+                <button type="submit" id="ai-plan-save-btn" class="btn btn-primary" style="width:100%;">Save</button>
               </div>
             </form>
           </div>

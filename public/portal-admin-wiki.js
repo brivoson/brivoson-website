@@ -13,6 +13,57 @@ let currentPageFiles = [];
 let editorMode = null; // 'edit' | 'create' | null
 let previewing = false;
 let pendingUploadInsert = false;
+let sidebarFilterText = '';
+
+const EXPANDED_STORAGE_KEY = 'brivoson_wiki_expanded_cats_v1';
+const CATEGORY_ORDER = [
+  'Start Here',
+  'General',
+  'Onboarding',
+  'Operations',
+  'Business & Legal',
+  'Clients',
+  'Infrastructure',
+];
+
+function loadExpandedState() {
+  try {
+    const raw = localStorage.getItem(EXPANDED_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveExpandedState(map) {
+  try {
+    localStorage.setItem(EXPANDED_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+let expandedCats = loadExpandedState(); // null = default (expand active category only)
+
+function formatDateFriendly(isoOrSql) {
+  if (!isoOrSql) return '';
+  const d = new Date(String(isoOrSql).replace(' ', 'T') + (String(isoOrSql).includes('T') ? '' : 'Z'));
+  if (Number.isNaN(d.getTime())) return String(isoOrSql);
+  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function slugifyHeading(text) {
+  return (
+    'sec-' +
+    String(text || '')
+      .toLowerCase()
+      .replace(/<[^>]+>/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+  );
+}
 
 function formatBytes(bytes) {
   const n = Number(bytes) || 0;
@@ -72,10 +123,15 @@ function viewerHrefForFile(href, label) {
 }
 
 function renderFilesList() {
+  const countEl = $('#page-files-count');
+  if (countEl) countEl.textContent = String(currentPageFiles.length);
+  const filesSection = $('#page-files-section');
+  if (filesSection) filesSection.classList.toggle('is-empty', currentPageFiles.length === 0);
+
   const listEl = $('#page-files-list');
   if (listEl) {
     if (!currentPageFiles.length) {
-      listEl.innerHTML = '<p class="muted" style="margin:12px 0 0;font-size:0.86rem;">No files or links attached to this page yet.</p>';
+      listEl.innerHTML = '';
     } else {
       listEl.innerHTML = currentPageFiles
         .map((f) => {
@@ -172,9 +228,13 @@ function renderMarkdown(md) {
     let s = esc(line);
     s = s.replace(/`([^`]+)`/g, (_m, code) => stash(`<code>${code}</code>`));
     s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+|\/[^\s)]+)\)/g, (_m, label, href) => {
+      const isInternalWiki = href.startsWith(`${BASE_PATH}/`);
       const targetHref = href.startsWith('/api/portal/admin/wiki/files/')
         ? `/view?src=${encodeURIComponent(href)}&name=${encodeURIComponent(label)}`
         : href;
+      if (isInternalWiki) {
+        return stash(`<a href="${targetHref}" data-internal-wiki-link="1">${label}</a>`);
+      }
       return stash(`<a href="${targetHref}" target="_blank" rel="noopener noreferrer">${label}</a>`);
     });
     s = s.replace(/(https?:\/\/[^\s<)]+)/g, (_m, url) => {
@@ -250,7 +310,14 @@ function renderMarkdown(md) {
     const h = trimmed.match(/^(#{1,4})\s+(.+)$/);
     if (h) {
       closeLists();
-      out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`);
+      const level = h[1].length;
+      const headingHtml = inline(h[2]);
+      if (level === 2) {
+        const hid = slugifyHeading(h[2]);
+        out.push(`<h2 id="${esc(hid)}">${headingHtml}</h2>`);
+      } else {
+        out.push(`<h${level}>${headingHtml}</h${level}>`);
+      }
       continue;
     }
     if (trimmed.startsWith('> ')) {
@@ -369,50 +436,155 @@ function showDirectory() {
     .join('');
 }
 
+function getOrderedCategoryEntries(pagesList) {
+  const grouped = new Map();
+  for (const p of pagesList) {
+    const cat = p.category || 'General';
+    if (!grouped.has(cat)) grouped.set(cat, []);
+    grouped.get(cat).push(p);
+  }
+  const entries = Array.from(grouped.entries());
+  entries.sort(([a], [b]) => {
+    const ia = CATEGORY_ORDER.findIndex((c) => c.toLowerCase() === a.toLowerCase());
+    const ib = CATEGORY_ORDER.findIndex((c) => c.toLowerCase() === b.toLowerCase());
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a.localeCompare(b, undefined, { sensitivity: 'base' });
+  });
+  return entries;
+}
+
+function catStorageKey(cat) {
+  return `${currentSpace ? currentSpace.slug : 'brivoson'}::${cat}`;
+}
+
+function isCategoryExpanded(cat, activeCat, isFiltering) {
+  if (isFiltering) return true;
+  if (expandedCats === null) {
+    return activeCat ? cat === activeCat : false;
+  }
+  const key = catStorageKey(cat);
+  if (key in expandedCats) return Boolean(expandedCats[key]);
+  return activeCat ? cat === activeCat : false;
+}
+
+function updateExpandAllButton(entries, activeCat, isFiltering) {
+  const btn = $('#sidebar-toggle-all');
+  if (!btn) return;
+  if (!entries.length) {
+    btn.classList.add('hidden');
+    return;
+  }
+  btn.classList.remove('hidden');
+  const allExpanded = entries.every(([cat]) => isCategoryExpanded(cat, activeCat, isFiltering));
+  btn.textContent = allExpanded ? 'Collapse all' : 'Expand all';
+  btn.dataset.state = allExpanded ? 'expanded' : 'collapsed';
+}
+
 function renderSidebar() {
   $('#sidebar-space-name').textContent = currentSpace.name;
   $('#sidebar-space-desc').textContent = currentSpace.description || `${BASE_PATH}/${currentSpace.slug}`;
   $('#sidebar-admin-footer').classList.toggle('hidden', currentSpace.slug === 'brivoson');
 
-  const grouped = new Map();
-  for (const p of spacePages) {
-    const cat = p.category || 'General';
-    if (!grouped.has(cat)) grouped.set(cat, []);
-    grouped.get(cat).push(p);
-  }
-
   const container = $('#sidebar-pages');
   if (!spacePages.length) {
-    container.innerHTML = '<p class="muted" style="padding:0 8px;">No pages yet.</p>';
+    container.innerHTML = '<p class="muted" style="padding:8px;">No pages yet.</p>';
+    updateExpandAllButton([], null, false);
     return;
   }
 
+  const q = sidebarFilterText.trim().toLowerCase();
+  const isFiltering = q.length > 0;
+  const filteredPages = isFiltering
+    ? spacePages.filter(
+        (p) =>
+          (p.title || '').toLowerCase().includes(q) ||
+          (p.category || '').toLowerCase().includes(q) ||
+          (p.slug || '').toLowerCase().includes(q)
+      )
+    : spacePages;
+
+  if (!filteredPages.length) {
+    container.innerHTML = '<p class="muted" style="padding:10px 8px;font-size:0.84rem;">No matching pages.</p>';
+    updateExpandAllButton([], null, isFiltering);
+    return;
+  }
+
+  const activeCat = currentPage ? currentPage.category || 'General' : null;
+  const entries = getOrderedCategoryEntries(filteredPages);
+  updateExpandAllButton(entries, activeCat, isFiltering);
+
   let html = '';
-  for (const [cat, list] of grouped) {
-    html += `<div class="wiki-sidebar-section"><div class="wiki-sidebar-cat">${esc(cat)}</div>`;
+  for (const [cat, list] of entries) {
+    const expanded = isCategoryExpanded(cat, activeCat, isFiltering);
+    const hasActive = Boolean(currentPage && list.some((p) => p.slug === currentPage.slug));
+    html += `<div class="wiki-sidebar-section ${expanded ? 'is-open' : 'is-collapsed'}${hasActive ? ' has-active' : ''}">
+      <button type="button" class="wiki-cat-toggle" data-toggle-cat="${esc(cat)}" aria-expanded="${expanded ? 'true' : 'false'}">
+        <span class="wiki-cat-left">
+          <svg class="wiki-cat-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+          <span class="wiki-cat-label">${esc(cat)}</span>
+        </span>
+        <span class="wiki-cat-count">${list.length}</span>
+      </button>
+      <div class="wiki-cat-pages">`;
     for (const p of list) {
       const active = currentPage && currentPage.slug === p.slug;
       html += `<a class="wiki-nav-link ${active ? 'active' : ''}" href="${BASE_PATH}/${encodeURIComponent(currentSpace.slug)}/${encodeURIComponent(p.slug)}" data-nav-page="${esc(p.slug)}">
         <span>${esc(p.title)}</span>
       </a>`;
     }
-    html += '</div>';
+    html += '</div></div>';
   }
   container.innerHTML = html;
+}
+
+function renderToc() {
+  const tocEl = $('#page-toc');
+  if (!tocEl) return;
+  const headings = Array.from(document.querySelectorAll('#page-body h2[id]'));
+  if (headings.length < 2) {
+    tocEl.classList.add('hidden');
+    tocEl.innerHTML = '';
+    return;
+  }
+  const pills = headings
+    .map(
+      (h) =>
+        `<a class="wiki-toc-pill" href="#${esc(h.id)}">${esc(h.textContent.trim())}</a>`
+    )
+    .join('');
+  tocEl.innerHTML = `<span class="wiki-toc-label">Jump to:</span><div class="wiki-toc-list">${pills}</div>`;
+  tocEl.classList.remove('hidden');
 }
 
 function showReadPage(page) {
   currentPage = page;
   currentPageFiles = Array.isArray(page.files) ? page.files : [];
   editorMode = null;
+
+  // Ensure the active page's category is expanded in the sidebar
+  if (expandedCats !== null && currentSpace) {
+    const cat = page.category || 'General';
+    expandedCats[catStorageKey(cat)] = true;
+    saveExpandedState(expandedCats);
+  }
+
   $('#page-edit-view').classList.add('hidden');
   $('#page-empty-view').classList.add('hidden');
   $('#page-read-view').classList.remove('hidden');
   $('#add-link-form').classList.add('hidden');
   setFilesStatus('');
 
-  $('#page-meta').innerHTML = `<strong>${esc(currentSpace.name)}</strong> / ${esc(page.category || 'General')} · Updated ${esc(page.updated_at)} by ${esc(page.updated_by)}`;
+  const catName = page.category || 'General';
+  const updatedStr = formatDateFriendly(page.updated_at);
+  $('#page-meta').innerHTML = `
+    <span class="wiki-meta-cat">${esc(catName)}</span>
+    <span class="wiki-meta-sep" aria-hidden="true">·</span>
+    <span class="wiki-meta-updated">Updated ${esc(updatedStr)} by <strong>${esc(page.updated_by)}</strong></span>
+  `;
   $('#page-body').innerHTML = renderMarkdown(page.content);
+  renderToc();
   renderFilesList();
   renderSidebar();
 }
@@ -501,10 +673,82 @@ $('#space-switcher').addEventListener('change', (e) => {
 });
 
 $('#sidebar-pages').addEventListener('click', (e) => {
+  const toggleBtn = e.target.closest('button[data-toggle-cat]');
+  if (toggleBtn) {
+    const cat = toggleBtn.dataset.toggleCat;
+    const activeCat = currentPage ? currentPage.category || 'General' : null;
+    if (expandedCats === null) {
+      expandedCats = {};
+      for (const [c] of getOrderedCategoryEntries(spacePages)) {
+        expandedCats[catStorageKey(c)] = c === activeCat;
+      }
+    }
+    const key = catStorageKey(cat);
+    expandedCats[key] = !isCategoryExpanded(cat, activeCat, false);
+    saveExpandedState(expandedCats);
+    renderSidebar();
+    return;
+  }
+
   const link = e.target.closest('a[data-nav-page]');
   if (!link) return;
   e.preventDefault();
   openPage(currentSpace.slug, link.dataset.navPage, true);
+});
+
+$('#sidebar-filter').addEventListener('input', (e) => {
+  sidebarFilterText = e.target.value || '';
+  renderSidebar();
+});
+
+$('#sidebar-toggle-all').addEventListener('click', () => {
+  const btn = $('#sidebar-toggle-all');
+  const shouldExpand = btn.dataset.state !== 'expanded';
+  if (expandedCats === null) expandedCats = {};
+  for (const [cat] of getOrderedCategoryEntries(spacePages)) {
+    expandedCats[catStorageKey(cat)] = shouldExpand;
+  }
+  saveExpandedState(expandedCats);
+  renderSidebar();
+});
+
+$('#wiki-sidebar-toggle').addEventListener('click', () => {
+  const shell = $('#space-view');
+  const collapsed = shell.classList.toggle('sidebar-collapsed');
+  $('#wiki-sidebar-toggle').setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+});
+
+// Intercept internal wiki links inside page content for smooth SPA navigation
+$('#page-body').addEventListener('click', (e) => {
+  const link = e.target.closest('a[data-internal-wiki-link]');
+  if (!link) return;
+  const href = link.getAttribute('href') || '';
+  const rel = href.replace(new RegExp(`^${BASE_PATH}/?`), '').replace(/\/+$/, '');
+  const parts = rel.split('/');
+  if (parts[0] && parts[1]) {
+    e.preventDefault();
+    const targetSpace = decodeURIComponent(parts[0]);
+    const targetPage = decodeURIComponent(parts[1]);
+    if (currentSpace && targetSpace === currentSpace.slug) {
+      openPage(targetSpace, targetPage, true);
+    } else {
+      openSpace(targetSpace, targetPage);
+    }
+  }
+});
+
+// Quick keyboard shortcut: "/" focuses global wiki search
+document.addEventListener('keydown', (e) => {
+  if (
+    e.key === '/' &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey &&
+    !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || '')
+  ) {
+    e.preventDefault();
+    $('#wiki-search')?.focus();
+  }
 });
 
 $('#new-page-btn').addEventListener('click', () => openEditor('create'));

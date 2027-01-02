@@ -213,18 +213,6 @@ function applyAdminChrome() {
   } else {
     switcher.classList.add('hidden');
   }
-
-  // Update wiki edit buttons when toggling preview mode
-  const canEditNow = effectiveWikiCanEdit();
-  $('#pwiki-new-btn').classList.toggle('hidden', !canEditNow);
-  $('#pwiki-empty-new-btn').classList.toggle('hidden', !canEditNow);
-  $('#pwiki-edit-btn').classList.toggle('hidden', !canEditNow);
-  $('#pwiki-delete-btn').classList.toggle('hidden', !canEditNow);
-  if (!canEditNow && wikiEditorMode) {
-    wikiEditorMode = null;
-    if (currentWikiPage) showWikiView('read');
-    else showWikiView('empty');
-  }
 }
 function setActiveTab(tabName) {
   document.querySelectorAll('.portal-tab').forEach((btn) => {
@@ -330,195 +318,140 @@ async function loadAnalytics() {
   }
 }
 
-// ───────────────────────── Project Wiki ─────────────────────────
+// ───────────────────────── Bot Settings ─────────────────────────
 
-function showWikiError(msg) {
-  const el = $('#pwiki-error');
-  if (!msg) {
-    el.classList.add('hidden');
-    el.textContent = '';
+function updateKnowledgeCounter() {
+  const inp = $('#bot-knowledge-input');
+  const cnt = $('#bot-knowledge-count');
+  if (!inp || !cnt) return;
+  cnt.textContent = `${inp.value.length.toLocaleString('en-US')} / 16,000 characters`;
+}
+
+function renderBotCards(bots) {
+  const wrap = $('#bot-cards-list');
+  if (!wrap) return;
+  if (!Array.isArray(bots) || !bots.length) {
+    wrap.innerHTML = '<p class="muted" style="margin:0;font-size:0.9rem;">No assistants configured yet.</p>';
     return;
   }
-  el.textContent = msg;
-  el.classList.remove('hidden');
+  wrap.innerHTML = bots
+    .map(
+      (b) => `<form class="bot-setting-card" data-bot-form="${b.id}">
+        <div class="bot-setting-head">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:0.98rem;">${esc(b.name)}</strong>
+            <span class="badge ${b.enabled ? 'badge-active' : 'badge-pending'}" data-bot-status-pill>${b.enabled ? 'Active' : 'Paused'}</span>
+          </div>
+          <label class="bot-toggle-label">
+            <input type="checkbox" name="enabled" ${b.enabled ? 'checked' : ''} style="width:auto;" />
+            <span>Enabled</span>
+          </label>
+        </div>
+        <div class="field" style="margin:10px 0;">
+          <label for="bot-instr-${b.id}">Custom Instructions (tone, rules, or tips for this assistant)</label>
+          <textarea id="bot-instr-${b.id}" name="client_instructions" rows="4" maxlength="4000" placeholder="Example: Keep replies short and friendly. Remind customers they can upload photos on their service request.">${esc(b.client_instructions || '')}</textarea>
+        </div>
+        <div class="banner hidden" data-bot-msg style="margin:0 0 10px;"></div>
+        <div style="display:flex;justify-content:flex-end;">
+          <button type="submit" class="btn btn-sm btn-primary" data-bot-save>Save Instructions</button>
+        </div>
+      </form>`
+    )
+    .join('');
 }
 
-function renderWikiSidebar() {
-  const listEl = $('#pwiki-sidebar-list');
-  if (!wikiPages.length) {
-    listEl.innerHTML = '<div class="muted" style="font-size:0.86rem;">No pages yet.</div>';
-    return;
-  }
-  const byCat = new Map();
-  for (const p of wikiPages) {
-    const cat = p.category || 'General';
-    if (!byCat.has(cat)) byCat.set(cat, []);
-    byCat.get(cat).push(p);
-  }
-  let html = '';
-  for (const [cat, pages] of byCat.entries()) {
-    html += `<div class="wiki-sidebar-section">
-      <div class="wiki-sidebar-cat">${esc(cat)}</div>
-      ${pages
-        .map(
-          (p) =>
-            `<a href="#" class="wiki-nav-link${currentWikiPage && currentWikiPage.slug === p.slug ? ' active' : ''}" data-pwiki-slug="${esc(p.slug)}"><span>${esc(p.title)}</span></a>`
-        )
-        .join('')}
-    </div>`;
-  }
-  listEl.innerHTML = html;
-}
-
-function showWikiView(mode) {
-  $('#pwiki-read-view').classList.toggle('hidden', mode !== 'read');
-  $('#pwiki-empty-view').classList.toggle('hidden', mode !== 'empty');
-  $('#pwiki-edit-view').classList.toggle('hidden', mode !== 'edit');
-}
-
-async function openWikiPage(pageSlug) {
-  if (!currentProject) return;
-  showWikiError('');
-  wikiEditorMode = null;
-  try {
-    const page = await api(
-      `/api/portal/projects/${encodeURIComponent(currentProject.slug)}/wiki/${encodeURIComponent(pageSlug)}`
-    );
-    currentWikiPage = page;
-    renderWikiSidebar();
-    $('#pwiki-meta').textContent = `${page.category || 'General'} · Updated ${page.updated_at || ''} by ${page.updated_by || 'system'}`;
-    $('#pwiki-body').innerHTML = renderMarkdown(page.content);
-    $('#pwiki-edit-btn').classList.toggle('hidden', !effectiveWikiCanEdit());
-    $('#pwiki-delete-btn').classList.toggle('hidden', !effectiveWikiCanEdit());
-    showWikiView('read');
-  } catch (err) {
-    showWikiError(err.message);
-  }
-}
-
-function openWikiEditor(mode) {
-  wikiEditorMode = mode;
-  wikiPreviewing = false;
-  $('#pwiki-ed-content-wrap').classList.remove('hidden');
-  $('#pwiki-ed-preview').classList.add('hidden');
-  $('#pwiki-preview-btn').textContent = 'Preview';
-
-  if (mode === 'create') {
-    $('#pwiki-editor-heading').textContent = 'New Wiki Page';
-    $('#pwiki-ed-title').value = '';
-    $('#pwiki-ed-category').value = 'General';
-    $('#pwiki-ed-order').value = '100';
-    $('#pwiki-ed-content').value = '';
-  } else if (currentWikiPage) {
-    $('#pwiki-editor-heading').textContent = `Edit: ${currentWikiPage.title}`;
-    $('#pwiki-ed-title').value = currentWikiPage.title || '';
-    $('#pwiki-ed-category').value = currentWikiPage.category || 'General';
-    $('#pwiki-ed-order').value = String(currentWikiPage.sort_order ?? 100);
-    $('#pwiki-ed-content').value = currentWikiPage.content || '';
-  }
-  showWikiView('edit');
-  $('#pwiki-ed-title').focus();
-}
-
-async function loadProjectWiki(preferSlug = '') {
-  if (!currentProject) return;
-  showWikiError('');
-  wikiEditorMode = null;
-  currentWikiPage = null;
+async function loadBotSettings() {
+  const emptyCard = $('#bots-empty-card');
+  const configWrap = $('#bots-configured-wrap');
+  const knowledgeInput = $('#bot-knowledge-input');
+  const msgEl = $('#bot-knowledge-msg');
+  if (msgEl) msgEl.classList.add('hidden');
+  if (!currentProject || !configWrap) return;
 
   try {
-    const res = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/wiki`);
-    wikiPages = res.pages || [];
-    wikiCanEdit = Boolean(res.can_edit);
+    const data = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/bot-settings`);
+    const hasBots = Boolean(data && data.configured);
+    if (emptyCard) emptyCard.classList.toggle('hidden', hasBots);
+    configWrap.classList.toggle('hidden', !hasBots);
+    if (!hasBots) return;
 
-    $('#pwiki-new-btn').classList.toggle('hidden', !effectiveWikiCanEdit());
-    $('#pwiki-empty-new-btn').classList.toggle('hidden', !effectiveWikiCanEdit());
-
-    renderWikiSidebar();
-    if (!wikiPages.length) {
-      showWikiView('empty');
-      return;
+    if (knowledgeInput) {
+      knowledgeInput.value = data.client_knowledge || '';
+      updateKnowledgeCounter();
     }
-    const target = (preferSlug && wikiPages.find((p) => p.slug === preferSlug)) || wikiPages[0];
-    await openWikiPage(target.slug);
+    renderBotCards(data.bots || []);
   } catch (err) {
-    showWikiError(err.message);
+    if (emptyCard) emptyCard.classList.add('hidden');
+    configWrap.classList.remove('hidden');
+    if (msgEl) {
+      msgEl.textContent = err.message || 'Unable to load bot settings.';
+      msgEl.className = 'banner banner-err';
+    }
   }
 }
 
-$('#pwiki-sidebar-list').addEventListener('click', (e) => {
-  const link = e.target.closest('[data-pwiki-slug]');
-  if (!link) return;
-  e.preventDefault();
-  openWikiPage(link.dataset.pwikiSlug);
-});
+const knowledgeInputEl = $('#bot-knowledge-input');
+if (knowledgeInputEl) {
+  knowledgeInputEl.addEventListener('input', updateKnowledgeCounter);
+}
 
-$('#pwiki-new-btn').addEventListener('click', () => openWikiEditor('create'));
-$('#pwiki-empty-new-btn').addEventListener('click', () => openWikiEditor('create'));
-$('#pwiki-edit-btn').addEventListener('click', () => openWikiEditor('edit'));
-
-$('#pwiki-cancel-btn').addEventListener('click', () => {
-  wikiEditorMode = null;
-  if (currentWikiPage) showWikiView('read');
-  else showWikiView('empty');
-});
-
-$('#pwiki-preview-btn').addEventListener('click', () => {
-  wikiPreviewing = !wikiPreviewing;
-  $('#pwiki-ed-content-wrap').classList.toggle('hidden', wikiPreviewing);
-  $('#pwiki-ed-preview').classList.toggle('hidden', !wikiPreviewing);
-  $('#pwiki-preview-btn').textContent = wikiPreviewing ? 'Edit Markdown' : 'Preview';
-  if (wikiPreviewing) {
-    $('#pwiki-ed-preview').innerHTML = renderMarkdown($('#pwiki-ed-content').value);
-  }
-});
-
-$('#pwiki-save-btn').addEventListener('click', async () => {
-  if (!currentProject || !wikiEditorMode) return;
-  showWikiError('');
-  const payload = {
-    title: $('#pwiki-ed-title').value.trim(),
-    category: $('#pwiki-ed-category').value.trim() || 'General',
-    sort_order: Number($('#pwiki-ed-order').value) || 100,
-    content: $('#pwiki-ed-content').value,
-  };
-  if (!payload.title) {
-    showWikiError('Page title is required.');
-    return;
-  }
-  try {
-    let saved;
-    if (wikiEditorMode === 'create') {
-      saved = await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/wiki`, {
-        method: 'POST',
-        body: payload,
+const knowledgeFormEl = $('#bot-knowledge-form');
+if (knowledgeFormEl) {
+  knowledgeFormEl.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!currentProject) return;
+    const btn = $('#bot-knowledge-save-btn');
+    const msgEl = $('#bot-knowledge-msg');
+    btn.disabled = true;
+    try {
+      await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/bot-settings`, {
+        method: 'PUT',
+        body: { client_knowledge: $('#bot-knowledge-input').value },
       });
-    } else {
-      saved = await api(
-        `/api/portal/projects/${encodeURIComponent(currentProject.slug)}/wiki/${encodeURIComponent(currentWikiPage.slug)}`,
-        { method: 'PUT', body: payload }
-      );
+      msgEl.textContent = 'Business knowledge saved! Your assistants will use this immediately.';
+      msgEl.className = 'banner banner-ok';
+    } catch (err) {
+      msgEl.textContent = err.message;
+      msgEl.className = 'banner banner-err';
+    } finally {
+      btn.disabled = false;
     }
-    await loadProjectWiki(saved.slug);
-  } catch (err) {
-    showWikiError(err.message);
-  }
-});
+  });
+}
 
-$('#pwiki-delete-btn').addEventListener('click', async () => {
-  if (!currentProject || !currentWikiPage) return;
-  if (!confirm(`Delete wiki page "${currentWikiPage.title}"?`)) return;
-  showWikiError('');
-  try {
-    await api(
-      `/api/portal/projects/${encodeURIComponent(currentProject.slug)}/wiki/${encodeURIComponent(currentWikiPage.slug)}`,
-      { method: 'DELETE' }
-    );
-    await loadProjectWiki();
-  } catch (err) {
-    showWikiError(err.message);
-  }
-});
+const botCardsListEl = $('#bot-cards-list');
+if (botCardsListEl) {
+  botCardsListEl.addEventListener('submit', async (e) => {
+    const form = e.target.closest('form[data-bot-form]');
+    if (!form || !currentProject) return;
+    e.preventDefault();
+    const botId = Number(form.dataset.botForm);
+    const btn = form.querySelector('[data-bot-save]');
+    const msgEl = form.querySelector('[data-bot-msg]');
+    const pill = form.querySelector('[data-bot-status-pill]');
+    const enabled = Boolean(form.querySelector('input[name="enabled"]')?.checked);
+    const client_instructions = form.querySelector('textarea[name="client_instructions"]')?.value || '';
+
+    btn.disabled = true;
+    try {
+      await api(`/api/portal/projects/${encodeURIComponent(currentProject.slug)}/bot-settings`, {
+        method: 'PUT',
+        body: { bot: { id: botId, enabled, client_instructions } },
+      });
+      if (pill) {
+        pill.textContent = enabled ? 'Active' : 'Paused';
+        pill.className = `badge ${enabled ? 'badge-active' : 'badge-pending'}`;
+      }
+      msgEl.textContent = 'Saved! Assistant updated immediately.';
+      msgEl.className = 'banner banner-ok';
+    } catch (err) {
+      msgEl.textContent = err.message;
+      msgEl.className = 'banner banner-err';
+    } finally {
+      btn.disabled = false;
+    }
+  });
+}
 
 // ───────────────────────── Project Selection ─────────────────────────
 
@@ -554,7 +487,7 @@ function selectProject(slug) {
 
   applyAdminChrome();
   loadAnalytics();
-  loadProjectWiki();
+  loadBotSettings();
   loadBillingSummary();
   loadProjectContracts();
   loadWorkRequests();

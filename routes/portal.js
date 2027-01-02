@@ -878,6 +878,110 @@ router.patch('/projects/:slug/ai-plan', requireAuth, (req, res) => {
   });
 });
 
+// GET /api/portal/projects/:slug/bot-settings — client-safe bot knowledge & per-bot instructions.
+router.get('/projects/:slug/bot-settings', requireAuth, (req, res) => {
+  const project = canAccessProject(req.user, req.params.slug);
+  if (!project) return res.status(403).json({ error: 'you do not have access to this project' });
+
+  const acc = db.prepare('SELECT client_knowledge FROM chatbot_accounts WHERE project_slug = ?').get(project.slug);
+  const bots = db
+    .prepare(
+      `SELECT id, slug, name, enabled, client_instructions
+       FROM chatbots
+       WHERE project_slug = ?
+       ORDER BY name COLLATE NOCASE`
+    )
+    .all(project.slug)
+    .map((b) => ({
+      id: b.id,
+      slug: b.slug,
+      name: b.name,
+      enabled: Boolean(b.enabled),
+      client_instructions: b.client_instructions || '',
+    }));
+
+  const configured = Boolean(acc) || bots.length > 0;
+  res.json({
+    configured,
+    client_knowledge: acc ? acc.client_knowledge || '' : '',
+    bots,
+  });
+});
+
+// PUT /api/portal/projects/:slug/bot-settings — save client business knowledge and/or a single bot's custom instructions.
+router.put('/projects/:slug/bot-settings', requireAuth, (req, res) => {
+  const project = canAccessProject(req.user, req.params.slug);
+  if (!project) return res.status(403).json({ error: 'you do not have access to this project' });
+
+  const body = req.body || {};
+
+  if (body.client_knowledge !== undefined) {
+    const knowledge = String(body.client_knowledge || '');
+    if (knowledge.length > 16000) {
+      return res.status(400).json({ error: 'Business knowledge must be 16,000 characters or fewer.' });
+    }
+    const existingAcc = db.prepare('SELECT id FROM chatbot_accounts WHERE project_slug = ?').get(project.slug);
+    if (existingAcc) {
+      db.prepare(
+        "UPDATE chatbot_accounts SET client_knowledge = ?, updated_at = datetime('now') WHERE project_slug = ?"
+      ).run(knowledge, project.slug);
+    } else {
+      db.prepare('INSERT INTO chatbot_accounts (project_slug, client_knowledge) VALUES (?, ?)').run(
+        project.slug,
+        knowledge
+      );
+    }
+  }
+
+  if (body.bot && typeof body.bot === 'object') {
+    const botId = Number(body.bot.id);
+    if (!Number.isInteger(botId) || botId <= 0) {
+      return res.status(400).json({ error: 'Invalid bot id.' });
+    }
+    const bot = db
+      .prepare('SELECT id, enabled, client_instructions FROM chatbots WHERE id = ? AND project_slug = ?')
+      .get(botId, project.slug);
+    if (!bot) return res.status(404).json({ error: 'Assistant not found for this project.' });
+
+    const nextInstructions =
+      body.bot.client_instructions !== undefined
+        ? String(body.bot.client_instructions || '')
+        : bot.client_instructions || '';
+    if (nextInstructions.length > 4000) {
+      return res.status(400).json({ error: 'Custom instructions must be 4,000 characters or fewer.' });
+    }
+    const nextEnabled = body.bot.enabled !== undefined ? (body.bot.enabled ? 1 : 0) : bot.enabled;
+
+    db.prepare(
+      "UPDATE chatbots SET client_instructions = ?, enabled = ?, updated_at = datetime('now') WHERE id = ? AND project_slug = ?"
+    ).run(nextInstructions, nextEnabled, botId, project.slug);
+  }
+
+  const acc = db.prepare('SELECT client_knowledge FROM chatbot_accounts WHERE project_slug = ?').get(project.slug);
+  const bots = db
+    .prepare(
+      `SELECT id, slug, name, enabled, client_instructions
+       FROM chatbots
+       WHERE project_slug = ?
+       ORDER BY name COLLATE NOCASE`
+    )
+    .all(project.slug)
+    .map((b) => ({
+      id: b.id,
+      slug: b.slug,
+      name: b.name,
+      enabled: Boolean(b.enabled),
+      client_instructions: b.client_instructions || '',
+    }));
+
+  res.json({
+    ok: true,
+    configured: Boolean(acc) || bots.length > 0,
+    client_knowledge: acc ? acc.client_knowledge || '' : '',
+    bots,
+  });
+});
+
 // --- Live Client-Visible Work Requests & Tasks ---
 function nextClientTaskKey(projectSlug) {
   const prefix = String(projectSlug || 'task')

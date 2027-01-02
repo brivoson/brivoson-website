@@ -94,15 +94,13 @@
       }
       tableBody.innerHTML = rows
         .map((d) => {
-          const href = `${BASE_PATH}/${encodeURIComponent(d.doc_key)}`;
           const studioHref = `/contracts/${encodeURIComponent(d.doc_key)}`;
           const tplBadge = d.is_template ? ' <span class="doc-status doc-status-viewed">Template</span>' : '';
           const expBadge = d.expired ? ' <span class="doc-status doc-status-voided">Expired</span>' : '';
           return `<tr>
-            <td class="mono"><a href="${href}" data-open-doc="${esc(d.doc_key)}">${esc(d.doc_key)}</a></td>
+            <td class="mono"><a href="${studioHref}" target="_blank" rel="noopener noreferrer">${esc(d.doc_key)}</a></td>
             <td>
-              <a href="${href}" data-open-doc="${esc(d.doc_key)}" style="font-weight:600;">${esc(d.title)}</a>${tplBadge}${expBadge}${d.source_task_key ? ` <span class="muted mono" style="font-size:0.78rem;">(${esc(d.source_task_key)})</span>` : ''}
-              <a href="${studioHref}" target="_blank" rel="noopener noreferrer" class="muted" style="font-size:0.76rem;margin-left:6px;" title="Open Full-Screen Studio in new window">↗</a>
+              <a href="${studioHref}" target="_blank" rel="noopener noreferrer" style="font-weight:600;">${esc(d.title)} <span class="muted" style="font-size:0.78rem;font-weight:400;">↗</span></a>${tplBadge}${expBadge}${d.source_task_key ? ` <span class="muted mono" style="font-size:0.78rem;">(${esc(d.source_task_key)})</span>` : ''}
             </td>
             <td><span class="doc-status doc-status-${esc(d.status)}">${esc(d.status)}</span></td>
             <td>${d.signed_count} / ${d.signer_count} signed${d.revision_count ? ` · v${d.revision_count}` : ''}</td>
@@ -151,7 +149,8 @@
       });
       closeNewModal();
       toast(`Created ${created.doc_key}`);
-      navigate(`${BASE_PATH}/${encodeURIComponent(created.doc_key)}`);
+      window.open(`/contracts/${encodeURIComponent(created.doc_key)}`, '_blank', 'noopener,noreferrer');
+      await loadList();
     } catch (err) {
       toast(err.message, true);
     }
@@ -196,7 +195,8 @@
       });
       wiModal.classList.add('hidden');
       toast(`Imported into ${created.doc_key}`);
-      navigate(`${BASE_PATH}/${encodeURIComponent(created.doc_key)}`);
+      window.open(`/contracts/${encodeURIComponent(created.doc_key)}`, '_blank', 'noopener,noreferrer');
+      await loadList();
     } catch (err) {
       toast(err.message, true);
       btn.disabled = false;

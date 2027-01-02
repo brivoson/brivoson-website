@@ -120,8 +120,11 @@
                 st === 'open' && inv.hosted_invoice_url
                   ? `<a href="${esc(inv.hosted_invoice_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">Pay Invoice ↗</a>`
                   : '';
+              const pdfUrl = inv.id
+                ? `/api/portal/projects/${encodeURIComponent(selectedSlug)}/billing/invoices/${encodeURIComponent(inv.id)}/pdf`
+                : inv.invoice_pdf;
               const pdfBtn = inv.invoice_pdf
-                ? `<a href="${esc(inv.invoice_pdf)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">PDF ↗</a>`
+                ? `<a href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">PDF ↗</a>`
                 : '';
               return `<tr>
                 <td class="mono">${esc(inv.number)}</td>
@@ -232,7 +235,10 @@
       document.getElementById('inv-result-heading').textContent = `Invoice ${inv.number || ''} (${fmtCentsUsd(inv.total)}) Created`;
       document.getElementById('inv-link-url').textContent = inv.hosted_invoice_url || '';
       document.getElementById('open-inv-link-btn').href = inv.hosted_invoice_url || '#';
-      document.getElementById('open-inv-pdf-btn').href = inv.invoice_pdf || '#';
+      const createdPdfUrl = inv.id
+        ? `/api/portal/projects/${encodeURIComponent(selectedSlug)}/billing/invoices/${encodeURIComponent(inv.id)}/pdf`
+        : inv.invoice_pdf || '#';
+      document.getElementById('open-inv-pdf-btn').href = createdPdfUrl;
       showMsg(`Created and finalized invoice ${inv.number || ''}.`);
       await loadSummary();
       document.getElementById('inv-link-result').classList.remove('hidden');

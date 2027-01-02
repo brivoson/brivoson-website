@@ -517,6 +517,59 @@ router.get('/projects/:slug/billing/summary', requireAuth, async (req, res) => {
   }
 });
 
+router.get('/projects/:slug/billing/invoices/:invoiceId/pdf', requireAuth, async (req, res) => {
+  const project = canAccessProject(req.user, req.params.slug);
+  if (!project) return res.status(403).json({ error: 'you do not have access to this project' });
+
+  if (!isStripeConfigured()) {
+    return res.status(503).json({ error: 'Stripe is not configured on this server.' });
+  }
+
+  const customerId = String(project.stripe_customer_id || '').trim();
+  if (!customerId) {
+    return res.status(404).json({ error: 'No Stripe billing profile is linked to this project.' });
+  }
+
+  const invoiceId = String(req.params.invoiceId || '').trim();
+  if (!/^in_[A-Za-z0-9_]+$/.test(invoiceId)) {
+    return res.status(400).json({ error: 'Invalid Stripe invoice ID.' });
+  }
+
+  try {
+    const stripe = getStripeClient();
+    const invoice = await stripe.invoices.retrieve(invoiceId);
+    const invCustomerId = typeof invoice?.customer === 'string' ? invoice.customer : invoice?.customer?.id;
+    if (!invoice || invCustomerId !== customerId) {
+      return res.status(404).json({ error: 'Invoice not found for this project.' });
+    }
+
+    const pdfUrl = String(invoice.invoice_pdf || '').trim();
+    if (!pdfUrl) {
+      return res.status(404).json({ error: 'Invoice PDF is not available yet.' });
+    }
+
+    const parsed = new URL(pdfUrl);
+    if (parsed.protocol !== 'https:' || !/(^|\.)stripe\.com$/i.test(parsed.hostname)) {
+      return res.status(502).json({ error: 'Unexpected invoice PDF host.' });
+    }
+
+    const upstream = await fetch(pdfUrl, { redirect: 'follow' });
+    if (!upstream.ok) {
+      return res.status(502).json({ error: `Unable to fetch invoice PDF from Stripe (${upstream.status}).` });
+    }
+
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    const safeNum = String(invoice.number || invoice.id).replace(/[^A-Za-z0-9._-]/g, '_');
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="Invoice-${safeNum}.pdf"`);
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.send(buf);
+  } catch (err) {
+    console.error('Stripe invoice PDF proxy error:', err.message);
+    res.status(502).json({ error: `Unable to load invoice PDF: ${err.message}` });
+  }
+});
+
 router.post('/projects/:slug/billing/subscriptions/checkout', requireAuth, requireAdmin, async (req, res) => {
   const project = db.prepare('SELECT * FROM portal_projects WHERE slug = ?').get(req.params.slug);
   if (!project) return res.status(404).json({ error: 'project not found' });

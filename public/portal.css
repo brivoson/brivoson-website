@@ -1203,6 +1203,35 @@ table.data-table th {
   }
 }
 
+/* Client Bot Settings */
+.bot-cards-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.bot-setting-card {
+  padding: 16px 18px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+.bot-setting-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.bot-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+  cursor: pointer;
+}
+
 .portal-wiki-grid {
   display: grid;
   grid-template-columns: 250px minmax(0, 1fr);

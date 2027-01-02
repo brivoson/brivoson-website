@@ -736,8 +736,11 @@ async function loadBillingSummary() {
           st === 'open' && inv.hosted_invoice_url
             ? `<a href="${esc(inv.hosted_invoice_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">Pay Invoice ↗</a>`
             : '';
+        const pdfUrl = inv.id
+          ? `/api/portal/projects/${encodeURIComponent(currentProject.slug)}/billing/invoices/${encodeURIComponent(inv.id)}/pdf`
+          : inv.invoice_pdf;
         const pdfBtn = inv.invoice_pdf
-          ? `<a href="${esc(inv.invoice_pdf)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">PDF ↗</a>`
+          ? `<a href="${esc(pdfUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">PDF ↗</a>`
           : '';
         return `<tr>
           <td class="mono">${esc(inv.number)}</td>

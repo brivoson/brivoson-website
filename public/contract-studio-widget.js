@@ -1127,7 +1127,7 @@
                 <div class="muted" style="font-size:0.74rem;margin:3px 0 6px;">${esc(inv.description)} · ${esc(String(inv.status || '').toUpperCase())}</div>
                 <div style="display:flex;gap:6px;">
                   ${inv.hosted_invoice_url ? `<a href="${esc(inv.hosted_invoice_url)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-primary">Pay ↗</a>` : ''}
-                  ${inv.invoice_pdf ? `<a href="${esc(inv.invoice_pdf)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">PDF ↗</a>` : ''}
+                  ${inv.invoice_pdf ? `<a href="${esc(inv.project_slug && inv.stripe_invoice_id ? `/api/portal/projects/${encodeURIComponent(inv.project_slug)}/billing/invoices/${encodeURIComponent(inv.stripe_invoice_id)}/pdf` : inv.invoice_pdf)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm">PDF ↗</a>` : ''}
                 </div>
               </div>`
             )
